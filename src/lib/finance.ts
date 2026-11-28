@@ -1,0 +1,106 @@
+// SSOT untuk semua rumus uang. UI dan API memanggil fungsi di sini, tidak menghitung sendiri.
+// Semua nilai uang diproses sebagai number (Rupiah, dua desimal), dibulatkan ke bawah
+// di langkah terakhir agar tidak pernah membayar lebih dari yang dihitung.
+
+import {
+  BUDGET_AUTO_PAUSE_RATIO,
+  VIEWS_PER_CPM_UNIT,
+} from "@/lib/constants";
+
+export type Money = number;
+
+/** Pembulatan uang ke 2 desimal ke bawah. */
+export function roundMoney(value: number): Money {
+  if (!Number.isFinite(value)) return 0;
+  return Math.floor(value * 100) / 100;
+}
+
+const idrFormatter = new Intl.NumberFormat("id-ID", {
+  style: "currency",
+  currency: "IDR",
+  maximumFractionDigits: 0,
+});
+
+const intFormatter = new Intl.NumberFormat("id-ID");
+
+export function formatIDR(value: number | string): string {
+  const n = typeof value === "string" ? Number(value) : value;
+  return idrFormatter.format(Number.isFinite(n) ? n : 0);
+}
+
+export function formatInt(value: number): string {
+  return intFormatter.format(Number.isFinite(value) ? value : 0);
+}
+
+/**
+ * Views yang bisa dibayar sejak pembayaran terakhir.
+ * Di bawah ambang minimum, tidak ada yang dibayar (return 0).
+ */
+export function computeBillableDelta(params: {
+  latestViews: number;
+  paidViews: number;
+  minViewsThreshold: number;
+}): number {
+  const { latestViews, paidViews, minViewsThreshold } = params;
+  if (latestViews < minViewsThreshold) return 0;
+  return Math.max(0, latestViews - paidViews);
+}
+
+/** rawEarnings = (billableDelta / 1000) * cpmRate */
+export function computeRawEarnings(billableDelta: number, cpmRate: number): Money {
+  if (billableDelta <= 0 || cpmRate <= 0) return 0;
+  return roundMoney((billableDelta / VIEWS_PER_CPM_UNIT) * cpmRate);
+}
+
+/**
+ * Batasi pendapatan oleh cap per video dan sisa budget kampanye.
+ * `earnedSoFar` = totalEarned submission saat ini.
+ */
+export function applyEarningCaps(params: {
+  rawEarnings: number;
+  earnedSoFar: number;
+  maxEarnPerVideo: number | null;
+  campaignTotalBudget: number;
+  campaignUsedBudget: number;
+}): Money {
+  const { rawEarnings, earnedSoFar, maxEarnPerVideo, campaignTotalBudget, campaignUsedBudget } = params;
+
+  let capped = Math.max(0, rawEarnings);
+
+  if (maxEarnPerVideo !== null && maxEarnPerVideo >= 0) {
+    capped = Math.min(capped, Math.max(0, maxEarnPerVideo - earnedSoFar));
+  }
+
+  const remainingBudget = Math.max(0, campaignTotalBudget - campaignUsedBudget);
+  capped = Math.min(capped, remainingBudget);
+
+  return roundMoney(capped);
+}
+
+/** Apakah kampanye harus dijeda karena budget hampir habis. */
+export function shouldPauseForBudget(params: {
+  totalBudget: number;
+  usedBudget: number;
+}): boolean {
+  const { totalBudget, usedBudget } = params;
+  if (totalBudget <= 0) return true;
+  return usedBudget >= totalBudget * BUDGET_AUTO_PAUSE_RATIO;
+}
+
+/** Penarikan: bersih = jumlah diminta - biaya admin, tidak boleh negatif. */
+export function computeNetTransfer(amountRequested: number, adminFee: number): Money {
+  return roundMoney(Math.max(0, amountRequested - adminFee));
+}
+
+/**
+ * Saldo tersedia = SUM(WalletLedger.amount) untuk user.
+ * Ledger bersifat append-only, jadi fungsi ini hanya menjumlahkan.
+ */
+export function sumLedger(amounts: number[]): Money {
+  return roundMoney(amounts.reduce((acc, a) => acc + a, 0));
+}
+
+/** Tarikan dana terkunci di ledger sebagai WITHDRAW_DEBIT (amount negatif). */
+export function withdrawDebitAmount(amountRequested: number): Money {
+  return -roundMoney(Math.abs(amountRequested));
+}
