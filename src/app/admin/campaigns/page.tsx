@@ -17,7 +17,7 @@ import { prisma } from "@/lib/prisma";
 import { formatIDR } from "@/lib/finance";
 import { formatDate } from "@/lib/format";
 import { parsePage, pickParam, searchQuery, type SearchParams } from "@/lib/pagination";
-import { CAMPAIGN_STATUS_LABELS, CAMPAIGN_STATUSES } from "@/lib/constants";
+import { CAMPAIGN_STATUS_LABELS, CAMPAIGN_STATUSES, TERMS } from "@/lib/constants";
 import { listCampaignsAdmin } from "@/services/campaigns";
 
 export const metadata = { title: "Kampanye" };
@@ -37,7 +37,7 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
     <>
       <PageHeader
         title="Kampanye"
-        description="Buat kampanye, atur tarif CPM per platform, dan pantau pemakaian budget."
+        description="Buat kampanye, atur tarif per 1.000 views dan cara pembayaran, lalu pantau pemakaian budget."
         actions={
           <Button asChild>
             <Link href="/admin/campaigns/new">
@@ -66,7 +66,7 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
         {data.items.length === 0 ? (
           <EmptyState
             title={q || status ? "Tidak ada kampanye yang cocok" : "Belum ada kampanye"}
-            description="Kampanye berisi video sumber, budget, dan tarif CPM yang akan dikerjakan clipper."
+            description="Kampanye berisi video sumber, budget, dan tarif per 1.000 views yang akan dikerjakan clipper."
             action={
               <Button asChild size="sm">
                 <Link href="/admin/campaigns/new">Buat kampanye pertama</Link>
@@ -80,7 +80,7 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
                 <Th>Kampanye</Th>
                 <Th>Status</Th>
                 <Th className="w-56">Budget</Th>
-                <Th>Tarif CPM</Th>
+                <Th>{TERMS.rate}</Th>
                 <Th className="text-right">Setoran</Th>
                 <Th>Dibuat</Th>
                 <Th className="text-right">Aksi</Th>
@@ -103,7 +103,10 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
                     </Link>
                   </Td>
                   <Td label="Status">
-                    <StatusBadge kind="campaign" value={c.status} />
+                    <div className="flex flex-col gap-1 max-md:items-end">
+                      <StatusBadge kind="campaign" value={c.status} />
+                      <StatusBadge kind="settlementMode" value={c.settlementMode} />
+                    </div>
                   </Td>
                   <Td label="Budget" className="max-md:items-center">
                     <div className="tabular mb-1 flex justify-between text-tremor-label text-slate-500">
@@ -113,7 +116,7 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
                     <Progress value={c.budgetRatio} />
                     <p className="tabular mt-1 text-tremor-label text-slate-400">dari {formatIDR(c.totalBudget)}</p>
                   </Td>
-                  <Td label="Tarif CPM">
+                  <Td label={TERMS.rateShort}>
                     <div className="flex flex-col gap-1 max-md:items-end">
                       {c.rates
                         .filter((r) => r.isEnabled)
@@ -152,7 +155,7 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
                         url={`/api/admin/campaigns/${c.id}`}
                         label={`Hapus ${c.title}`}
                         title="Hapus kampanye?"
-                        description={`"${c.title}" akan dihapus permanen beserta tarif CPM-nya. Tindakan ini tidak bisa dibatalkan.`}
+                        description={`"${c.title}" akan dihapus permanen beserta tarifnya. Tindakan ini tidak bisa dibatalkan.`}
                         confirmLabel="Ya, hapus"
                         disabledReason={c.submissionCount > 0 ? "Sudah ada setoran. Selesaikan kampanye, jangan dihapus." : undefined}
                       />

@@ -1,10 +1,11 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { paginate, type Paginated } from "@/lib/pagination";
 import { ServiceError } from "@/lib/errors";
 import { computeViewEarnings } from "@/lib/finance";
 import { assessReading, serializeFlags } from "@/lib/viewReview";
-import type { Platform, ReadingRecommendation } from "@/lib/constants";
+import { AUTO_APPLY_SAFE_READINGS, type Platform, type ReadingRecommendation } from "@/lib/constants";
 import { applyViewUpdate, applyViewUpdateTx } from "@/services/viewUpdate";
 
 /**
@@ -13,12 +14,14 @@ import { applyViewUpdate, applyViewUpdateTx } from "@/services/viewUpdate";
  * Aturan:
  * - Views tidak berubah atau turun: tidak ada yang dicatat.
  * - Pendapatan nol (di bawah ambang minimum, budget habis): langsung dicatat, tidak ada uang yang bergerak.
- * - Ada pendapatan: masuk antrean ViewReading. Saldo, ledger, dan budget baru berubah saat admin menyetujui.
+ * - Ada pendapatan dan tidak janggal ("Aman disetujui"): langsung dicatat lewat applyViewUpdate.
+ * - Ada pendapatan dan janggal ("Periksa dulu"): masuk antrean ViewReading. Saldo, ledger, dan budget baru
+ *   berubah saat admin menyetujui.
  */
 
 export type RecordOutcome =
   | { kind: "UNCHANGED"; note?: string }
-  | { kind: "APPLIED" }
+  | { kind: "APPLIED"; earnings?: number }
   | { kind: "QUEUED"; earnings: number; recommendation: ReadingRecommendation };
 
 export async function recordScrapedReading(submissionId: string, rawViews: number): Promise<RecordOutcome> {
@@ -48,6 +51,7 @@ export async function recordScrapedReading(submissionId: string, rawViews: numbe
     cpmRate: cpm,
     minViewsThreshold: campaign.minViewsThreshold,
     maxEarnPerVideo: campaign.maxEarnPerVideo === null ? null : Number(campaign.maxEarnPerVideo),
+    maxViewsPerVideo: campaign.maxViewsPerVideo,
     campaignTotalBudget: Number(campaign.totalBudget),
     campaignUsedBudget: Number(campaign.usedBudget),
     campaignActive: campaign.status === "ACTIVE",
@@ -68,6 +72,17 @@ export async function recordScrapedReading(submissionId: string, rawViews: numbe
     campaignTotalBudget: Number(campaign.totalBudget),
     campaignUsedBudget: Number(campaign.usedBudget),
   });
+
+  // Pembacaan wajar langsung dicatat, tanpa antre. Hanya yang janggal menunggu tinjauan admin.
+  if (AUTO_APPLY_SAFE_READINGS && assessment.recommendation === "APPROVE") {
+    await applyViewUpdate({ submissionId, latestViews, source: "AUTO_SCRAPER" });
+    // Pembacaan lama yang masih menunggu sudah tidak relevan: angka terbaru sudah dicatat.
+    await prisma.viewReading.updateMany({
+      where: { submissionId, status: "PENDING" },
+      data: { status: "EXPIRED", reviewedAt: new Date(), reviewNote: "Digantikan pengecekan terbaru yang langsung dicatat" },
+    });
+    return { kind: "APPLIED", earnings: estimate.earnings };
+  }
 
   const data = {
     latestViews,
@@ -134,6 +149,7 @@ export async function approveReadings(ids: string[], adminId: string, now = new 
           latestViews: reading.latestViews,
           source: "AUTO_SCRAPER",
           now,
+          observedAt: reading.updatedAt,
         });
         await tx.viewReading.update({
           where: { id },
@@ -193,7 +209,7 @@ export async function resumeReadings(ids: string[], adminId: string, now = new D
         status: "EXPIRED",
         reviewedById: adminId,
         reviewedAt: now,
-        reviewNote: "Dilanjutkan: views dibaca ulang di sync berikutnya",
+        reviewNote: "Dilanjutkan: views dicek ulang pada pengecekan berikutnya",
       },
     });
     // lastScrapedAt kosong membuat video didahulukan dan melewati interval.
@@ -221,7 +237,7 @@ const readingInclude = {
       videoUrl: true,
       currentViews: true,
       paidViews: true,
-      campaign: { select: { id: true, title: true } },
+      campaign: { select: { id: true, title: true, settlementMode: true } },
       clipper: { select: { name: true } },
       socialAccount: { select: { username: true } },
     },
@@ -230,15 +246,20 @@ const readingInclude = {
 
 export type PendingReadingRow = Prisma.ViewReadingGetPayload<{ include: typeof readingInclude }>;
 
-/** Antrean untuk ditinjau: yang menunggu dulu, lalu yang ditahan. */
-export async function listPendingReadings(limit = 200): Promise<PendingReadingRow[]> {
-  const rows = await prisma.viewReading.findMany({
-    where: { status: { in: ["PENDING", "HELD"] } },
-    orderBy: { createdAt: "asc" },
-    take: limit,
+/** Antrean untuk ditinjau: yang menunggu dulu, lalu yang ditahan. Satu halaman saja. */
+export async function listPendingReadings(page: number): Promise<Paginated<PendingReadingRow>> {
+  const where: Prisma.ViewReadingWhereInput = { status: { in: ["PENDING", "HELD"] } };
+  const total = await prisma.viewReading.count({ where });
+  const pg = paginate(page, total);
+  const items = await prisma.viewReading.findMany({
+    where,
+    // PENDING di depan HELD: urutan abjad terbalik, lalu yang paling lama menunggu.
+    orderBy: [{ status: "desc" }, { createdAt: "asc" }],
+    skip: pg.skip,
+    take: pg.take,
     include: readingInclude,
   });
-  return rows.sort((a, b) => Number(a.status === "HELD") - Number(b.status === "HELD"));
+  return { items, total, page: pg.page, pageCount: pg.pageCount };
 }
 
 export async function pendingReadingStats(): Promise<{ count: number; earnings: number; held: number }> {

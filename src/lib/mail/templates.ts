@@ -133,6 +133,24 @@ export function payoutProcessedEmail(params: {
       });
 }
 
+export function monthlySettlementEmail(params: {
+  name: string;
+  periodLabel: string;
+  amount: string;
+  campaignCount: number;
+  url: string;
+}) {
+  return notice({
+    subject: `Pendapatan ${params.periodLabel} sudah masuk saldo`,
+    title: `Pendapatan ${params.periodLabel} sudah masuk saldo`,
+    lines: [
+      `Halo ${params.name}, pendapatan bulanan Anda untuk ${params.periodLabel} sebesar ${params.amount} dari ${params.campaignCount} kampanye sudah masuk ke saldo.`,
+      "Anda bisa menarik saldo kapan saja dari halaman Dompet.",
+    ],
+    cta: { label: "Buka dompet", url: params.url },
+  });
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }

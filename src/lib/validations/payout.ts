@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { BANK_NAMES, PAYOUT_STATUSES } from "@/lib/constants";
+import { PAYOUT_STATUSES } from "@/lib/constants";
 
 export const bankAccountSchema = z.object({
-  bankName: z.enum(BANK_NAMES, { errorMap: () => ({ message: "Pilih bank atau e-wallet" }) }),
+  // Bebas: daftar di constants hanya saran, tujuan lain boleh ditulis sendiri.
+  bankName: z.string().trim().min(2, "Pilih atau tulis nama bank / e-wallet").max(60, "Nama bank terlalu panjang"),
   accountNumber: z
     .string()
     .trim()

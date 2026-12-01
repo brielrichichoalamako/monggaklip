@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CheckCircle2, CircleDashed } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
@@ -31,7 +32,7 @@ export default async function AdminClippersPage({ searchParams }: { searchParams
 
   return (
     <>
-      <PageHeader title="Clipper" description="Daftar clipper terdaftar beserta kelengkapan akun, performa, dan saldo." />
+      <PageHeader title="Clipper" description="Daftar clipper terdaftar beserta kelengkapan akun, performa, dan saldo. Klik nama untuk melihat grafik dan rincian per kampanye." />
 
       <Card>
         <div className="flex flex-col gap-3 border-b border-slate-200 px-4 pt-2 sm:flex-row sm:items-end sm:justify-between">
@@ -58,6 +59,7 @@ export default async function AdminClippersPage({ searchParams }: { searchParams
               <tr>
                 <Th>Clipper</Th>
                 <Th>Kelengkapan</Th>
+                <Th className="text-right">Kampanye diikuti</Th>
                 <Th className="text-right">Setoran</Th>
                 <Th className="text-right">Views</Th>
                 <Th className="text-right">Pendapatan</Th>
@@ -70,7 +72,9 @@ export default async function AdminClippersPage({ searchParams }: { searchParams
                 <Tr key={u.id}>
                   <Td>
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium text-slate-900">{u.name}</p>
+                      <Link href={`/admin/clippers/${u.id}`} className="font-medium text-slate-900 hover:text-blue-600">
+                        {u.name}
+                      </Link>
                       {!u.isActive ? <Badge color="red">Nonaktif</Badge> : null}
                       {!u.emailVerified ? <Badge color="amber">Email belum verifikasi</Badge> : null}
                     </div>
@@ -86,6 +90,7 @@ export default async function AdminClippersPage({ searchParams }: { searchParams
                       <Check ok={u.verifiedAccounts > 0} label={`${u.verifiedAccounts} akun sosmed`} />
                     </div>
                   </Td>
+                  <Td label="Kampanye diikuti" className="tabular text-right">{formatInt(u.campaignsJoined)}</Td>
                   <Td label="Setoran" className="tabular text-right">{formatInt(u.submissionCount)}</Td>
                   <Td label="Views" className="tabular text-right">{formatInt(u.totalViews)}</Td>
                   <Td label="Pendapatan" className="tabular text-right">{formatIDR(u.totalEarned)}</Td>

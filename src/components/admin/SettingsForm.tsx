@@ -12,7 +12,7 @@ import { formatIDR } from "@/lib/finance";
 import {
   PLATFORM_LABELS,
   PLATFORMS,
-  SCRAPER_SOURCE_LABELS,
+  TERMS,
   VERIFICATION_MODE_LABELS,
   VERIFICATION_MODES,
   VIEW_SYNC_MODE_LABELS,
@@ -25,6 +25,9 @@ import {
 export type SettingsInitial = {
   minWithdrawAmount: number;
   adminTransferFee: number;
+  cutoffDayOfMonth: number | null;
+  payoutDayOfMonth: number;
+  autoCutoffEnabled: boolean;
   viewSyncMode: ViewSyncMode;
   verificationMode: VerificationMode;
   dailyScrapeQuota: number;
@@ -48,12 +51,19 @@ function viewWindowLabel(mode: ViewSyncMode, hours: number) {
   return `Otomatis, setiap ${hours} jam`;
 }
 
+function cutoffLabel(day: number | null) {
+  return day === null ? "Akhir bulan kalender (23:59 WIB)" : `Setiap tanggal ${day}, pukul 23:59 WIB`;
+}
+
 export function SettingsForm({ initial }: { initial: SettingsInitial }) {
   const { pending, run } = useApiAction();
   const [editing, setEditing] = useState(false);
   const [v, setV] = useState({
     minWithdrawAmount: String(initial.minWithdrawAmount),
     adminTransferFee: String(initial.adminTransferFee),
+    cutoffDayOfMonth: initial.cutoffDayOfMonth === null ? "" : String(initial.cutoffDayOfMonth),
+    payoutDayOfMonth: String(initial.payoutDayOfMonth),
+    autoCutoffEnabled: initial.autoCutoffEnabled,
     viewSyncMode: initial.viewSyncMode,
     verificationMode: initial.verificationMode,
     dailyScrapeQuota: String(initial.dailyScrapeQuota),
@@ -65,6 +75,9 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
     setV({
       minWithdrawAmount: String(initial.minWithdrawAmount),
       adminTransferFee: String(initial.adminTransferFee),
+      cutoffDayOfMonth: initial.cutoffDayOfMonth === null ? "" : String(initial.cutoffDayOfMonth),
+      payoutDayOfMonth: String(initial.payoutDayOfMonth),
+      autoCutoffEnabled: initial.autoCutoffEnabled,
       viewSyncMode: initial.viewSyncMode,
       verificationMode: initial.verificationMode,
       dailyScrapeQuota: String(initial.dailyScrapeQuota),
@@ -78,12 +91,15 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
     return (
       <div>
         <dl className="grid gap-4 sm:grid-cols-2">
-          <Detail label="Minimal penarikan" value={formatIDR(initial.minWithdrawAmount)} />
+          <Detail label="Minimal pencairan otomatis" value={formatIDR(initial.minWithdrawAmount)} />
           <Detail label="Biaya admin transfer" value={formatIDR(initial.adminTransferFee)} />
-          <Detail label="Mode views" value={VIEW_SYNC_MODE_LABELS[initial.viewSyncMode]} />
-          <Detail label="Masa hitung views" value={viewWindowLabel(initial.viewSyncMode, initial.scrapeIntervalHours)} />
+          <Detail label="Tanggal tutup buku" value={cutoffLabel(initial.cutoffDayOfMonth)} />
+          <Detail label="Target tanggal transfer" value={`Setiap tanggal ${initial.payoutDayOfMonth}`} />
+          <Detail label="Tutup buku otomatis (cron)" value={initial.autoCutoffEnabled ? "Aktif" : "Nonaktif (manual admin)"} />
+          <Detail label={TERMS.autoCheck} value={VIEW_SYNC_MODE_LABELS[initial.viewSyncMode]} />
+          <Detail label="Jadwal cek ulang" value={viewWindowLabel(initial.viewSyncMode, initial.scrapeIntervalHours)} />
           <Detail label="Verifikasi akun sosmed" value={VERIFICATION_MODE_LABELS[initial.verificationMode]} />
-          <Detail label="Kuota scrape per hari" value={String(initial.dailyScrapeQuota)} />
+          <Detail label="Jatah pengecekan per hari" value={`${initial.dailyScrapeQuota} video`} />
         </dl>
         <ul className="mt-4 divide-y divide-slate-100 rounded-tremor-default border border-slate-200">
           {PLATFORMS.map((p) => (
@@ -93,8 +109,6 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
                 {PLATFORM_LABELS[p]}
               </span>
               <span className="text-right text-tremor-label text-slate-500">
-                {SCRAPER_SOURCE_LABELS[p]}
-                {" · "}
                 {initial.platforms[p].enabled ? "Aktif" : "Nonaktif"}
                 {" · "}
                 {initial.platforms[p].syncMode ? VIEW_SYNC_MODE_LABELS[initial.platforms[p].syncMode] : "Ikuti mode global"}
@@ -119,6 +133,7 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
         void run(() =>
           postJson("/api/admin/settings", {
             ...v,
+            cutoffDayOfMonth: v.cutoffDayOfMonth.trim() === "" ? null : v.cutoffDayOfMonth,
             platformOverrides: Object.fromEntries(
               PLATFORMS.map((p) => [p, { enabled: platforms[p].enabled, syncMode: platforms[p].syncMode || undefined }]),
             ),
@@ -130,16 +145,59 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
     >
       <section className="grid gap-5 lg:grid-cols-3">
         <div>
-          <h3 className="text-tremor-default font-semibold text-slate-900">Penarikan dana</h3>
-          <p className="mt-1 text-tremor-label text-slate-500">Berlaku untuk permintaan penarikan berikutnya.</p>
+          <h3 className="text-tremor-default font-semibold text-slate-900">Tutup buku & pencairan otomatis</h3>
+          <p className="mt-1 text-tremor-label text-slate-500">
+            Saldo clipper yang mencapai batas minimal otomatis dibuatkan antrean transfer saat tutup buku. Saldo di bawah minimal rollover ke periode berikutnya.
+          </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:col-span-2">
-          <Field label="Minimal penarikan" htmlFor="minw">
+          <Field label="Minimal pencairan otomatis" htmlFor="minw" hint="Saldo di bawah angka ini otomatis rollover.">
             <PrefixInput id="minw" prefix="Rp" inputMode="numeric" value={v.minWithdrawAmount} onChange={(e) => setV({ ...v, minWithdrawAmount: digits(e.target.value) })} />
           </Field>
-          <Field label="Biaya admin transfer" htmlFor="fee" hint="Dipotong dari jumlah yang ditarik.">
+          <Field label="Biaya admin transfer" htmlFor="fee" hint="Dipotong dari jumlah yang ditransfer.">
             <PrefixInput id="fee" prefix="Rp" inputMode="numeric" value={v.adminTransferFee} onChange={(e) => setV({ ...v, adminTransferFee: digits(e.target.value) })} />
           </Field>
+          <Field
+            label="Tanggal tutup buku (1–28)"
+            htmlFor="cutoffDay"
+            optional
+            hint="Pukul 23:59 WIB (misal 20). Kosongkan untuk akhir bulan kalender."
+          >
+            <Input
+              id="cutoffDay"
+              inputMode="numeric"
+              className="tabular"
+              placeholder="20"
+              value={v.cutoffDayOfMonth}
+              onChange={(e) => setV({ ...v, cutoffDayOfMonth: digits(e.target.value) })}
+            />
+          </Field>
+          <Field label="Target tanggal transfer (1–28)" htmlFor="payoutDay" hint="Estimasi hari transfer kolektif ke clipper (misal 25).">
+            <Input
+              id="payoutDay"
+              inputMode="numeric"
+              className="tabular"
+              placeholder="25"
+              value={v.payoutDayOfMonth}
+              onChange={(e) => setV({ ...v, payoutDayOfMonth: digits(e.target.value) })}
+            />
+          </Field>
+          <div className="sm:col-span-2">
+            <label className="flex cursor-pointer items-start gap-3 rounded-tremor-default border border-slate-200 px-4 py-3">
+              <input
+                type="checkbox"
+                checked={v.autoCutoffEnabled}
+                onChange={(e) => setV({ ...v, autoCutoffEnabled: e.target.checked })}
+                className="mt-0.5 h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 sm:h-4 sm:w-4"
+              />
+              <span className="text-tremor-default">
+                <span className="block font-medium text-slate-900">Aktifkan tutup buku & auto-payout otomatis via cron</span>
+                <span className="mt-0.5 block text-tremor-label text-slate-500">
+                  Endpoint <code>/api/cron/monthly-cutoff</code> akan otomatis menutup buku setelah lewat tanggal cutoff jika tidak ada antrean verifikasi views yang tertunda.
+                </span>
+              </span>
+            </label>
+          </div>
         </div>
       </section>
 
@@ -147,8 +205,8 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
 
       <section className="grid gap-5 lg:grid-cols-3">
         <div>
-          <h3 className="text-tremor-default font-semibold text-slate-900">Sinkronisasi views</h3>
-          <p className="mt-1 text-tremor-label text-slate-500">Hybrid memakai kuota harian dan interval agar biaya API terkendali.</p>
+          <h3 className="text-tremor-default font-semibold text-slate-900">{TERMS.autoCheck}</h3>
+          <p className="mt-1 text-tremor-label text-slate-500">Mode terjadwal membatasi jumlah pengecekan per hari agar biaya tetap terkendali.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:col-span-2">
           <Field label="Mode global" htmlFor="sync">
@@ -160,7 +218,7 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
               ))}
             </Select>
           </Field>
-          <Field label="Verifikasi akun sosmed" htmlFor="verif" hint="Mode otomatis butuh scraper bio (belum tersedia).">
+          <Field label="Verifikasi akun sosmed" htmlFor="verif" hint="Mode otomatis (cek bio) belum tersedia.">
             <Select id="verif" value={v.verificationMode} onChange={(e) => setV({ ...v, verificationMode: e.target.value as VerificationMode })}>
               {VERIFICATION_MODES.map((m) => (
                 <option key={m} value={m} disabled={m === "AUTO"}>
@@ -169,10 +227,10 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
               ))}
             </Select>
           </Field>
-          <Field label="Kuota scrape per hari" htmlFor="quota">
+          <Field label="Jatah pengecekan per hari" htmlFor="quota" hint="Jumlah video maksimal yang dicek dalam sehari.">
             <Input id="quota" inputMode="numeric" className="tabular" value={v.dailyScrapeQuota} onChange={(e) => setV({ ...v, dailyScrapeQuota: digits(e.target.value) })} />
           </Field>
-          <Field label="Masa hitung views (jam)" htmlFor="interval" hint="Views diambil otomatis setiap interval ini. Mode manual melewati jadwal.">
+          <Field label="Cek ulang setiap (jam)" htmlFor="interval" hint="Setiap video dicek ulang setelah jeda ini. Mode manual tidak memakai jadwal.">
             <Input id="interval" inputMode="numeric" className="tabular" value={v.scrapeIntervalHours} onChange={(e) => setV({ ...v, scrapeIntervalHours: digits(e.target.value) })} />
           </Field>
         </div>
@@ -183,7 +241,7 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
       <section className="grid gap-5 lg:grid-cols-3">
         <div>
           <h3 className="text-tremor-default font-semibold text-slate-900">Platform</h3>
-          <p className="mt-1 text-tremor-label text-slate-500">Nonaktifkan platform untuk menghentikan scrape. Mode khusus menimpa mode global.</p>
+          <p className="mt-1 text-tremor-label text-slate-500">Nonaktifkan platform untuk menghentikan pengecekan views. Mode khusus per platform mengganti mode global.</p>
         </div>
         <div className="divide-y divide-slate-100 rounded-tremor-default border border-slate-200 lg:col-span-2">
           {PLATFORMS.map((p) => (
@@ -196,10 +254,7 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
                   className="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 sm:h-4 sm:w-4"
                 />
                 <PlatformIcon platform={p} className="text-slate-600" />
-                <span className="min-w-0">
-                  <span className="block text-tremor-default font-medium text-slate-900">{PLATFORM_LABELS[p]}</span>
-                  <span className="block text-tremor-label text-slate-500">{SCRAPER_SOURCE_LABELS[p]}</span>
-                </span>
+                <span className="min-w-0 text-tremor-default font-medium text-slate-900">{PLATFORM_LABELS[p]}</span>
               </label>
               <div className="w-full sm:w-56">
                 <Select

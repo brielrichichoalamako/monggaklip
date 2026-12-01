@@ -1,14 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { Check, PencilLine, X } from "lucide-react";
+import { Ban, Check, PencilLine, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Field, Textarea } from "@/components/ui/form";
 import { useApiAction } from "@/components/ui/use-api-action";
 import { postJson } from "@/lib/client/api";
-import { formatInt } from "@/lib/finance";
+import { formatIDR, formatInt } from "@/lib/finance";
+
+const REVOKE_REASONS = [
+  "Video dihapus oleh clipper sebelum tutup buku",
+  "Indikasi views bot / tidak organik",
+  "Melanggar brief atau aturan kampanye",
+  "Hashtag atau caption wajib dihapus",
+];
 
 const QUICK_REASONS = [
   "Video bukan dari bahan kampanye ini",
@@ -133,6 +140,83 @@ export function ManualViewsButton({ submissionId, currentViews }: { submissionId
           error={views && parsed < currentViews ? "Views baru lebih kecil dari yang tercatat" : undefined}
         >
           <Input id="views" inputMode="numeric" className="tabular" value={views} onChange={(e) => setViews(e.target.value.replace(/[^\d]/g, ""))} autoFocus />
+        </Field>
+      </Dialog>
+    </>
+  );
+}
+
+export function RevokeSubmissionButton({
+  submissionId,
+  unsettledViews,
+  unsettledEarnings,
+}: {
+  submissionId: string;
+  unsettledViews: number;
+  unsettledEarnings: number;
+}) {
+  const { pending, run } = useApiAction();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+
+  return (
+    <>
+      <Button size="sm" variant="outline" className="text-red-600 hover:bg-red-50 hover:text-red-700" onClick={() => setOpen(true)}>
+        <Ban className="h-3.5 w-3.5" aria-hidden /> Cabut
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Cabut & tolak video ini?"
+        description="Status video akan diubah menjadi Ditolak sehingga berhenti dihitung. Pendapatan periode sebelumnya yang sudah masuk saldo tidak dibatalkan."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              pending={pending}
+              disabled={reason.trim().length < 3}
+              onClick={async () => {
+                const ok = await run(() =>
+                  postJson(`/api/admin/submissions/${submissionId}/revoke`, { reason: reason.trim() }),
+                );
+                if (ok) {
+                  setOpen(false);
+                  setReason("");
+                }
+              }}
+            >
+              Ya, cabut video
+            </Button>
+          </>
+        }
+      >
+        <div className="mb-3 rounded-xl bg-amber-50 px-3.5 py-2.5 text-tremor-label text-amber-900 ring-1 ring-inset ring-amber-200">
+          {unsettledEarnings > 0 ? (
+            <>
+              <strong>{formatInt(unsettledViews)} views</strong> (<strong>{formatIDR(unsettledEarnings)}</strong>) yang masih menunggu tutup buku akan{" "}
+              <strong>dihanguskan</strong> dan dikembalikan ke budget kampanye.
+            </>
+          ) : (
+            "Tidak ada views periode berjalan (UNSETTLED) yang perlu dihanguskan. Video akan ditandai Ditolak dan berhenti dipantau."
+          )}
+        </div>
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {REVOKE_REASONS.map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setReason(r)}
+              className="rounded-full border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:border-slate-300 hover:bg-slate-50 sm:px-2.5 sm:py-1"
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+        <Field label="Alasan pencabutan" htmlFor="revoke-reason">
+          <Textarea id="revoke-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
         </Field>
       </Dialog>
     </>

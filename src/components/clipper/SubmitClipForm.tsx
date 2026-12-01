@@ -58,7 +58,7 @@ export function SubmitClipForm({ campaignId, accounts }: { campaignId: string; a
         <Input id="video-url" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Tempel link video yang sudah diunggah" />
       </Field>
       <Button type="submit" className="w-full" pending={pending} disabled={!url.trim()}>
-        <Send className="h-4 w-4" aria-hidden /> {pending ? "Menyetor..." : "Setor video"}
+        <Send className="h-4 w-4" aria-hidden /> {pending ? "Menyetor dan mengecek views..." : "Setor video"}
       </Button>
     </form>
   );

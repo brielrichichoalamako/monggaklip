@@ -33,7 +33,7 @@ export default async function ClipperSettingsPage() {
         </Card>
 
         <Card id="rekening" className="scroll-mt-24">
-          <CardHeader title="Rekening pembayaran" description="Snapshot rekening disimpan saat penarikan diajukan, jadi perubahan tidak memengaruhi penarikan yang sedang diproses." />
+          <CardHeader title="Rekening pembayaran" description="Data rekening dicatat saat penarikan diajukan, jadi perubahan di sini tidak memengaruhi penarikan yang sedang diproses." />
           <CardBody>
             <BankAccountForm initial={bank ? { bankName: bank.bankName, accountNumber: bank.accountNumber, accountHolderName: bank.accountHolderName } : null} />
           </CardBody>

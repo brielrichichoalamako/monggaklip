@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { VERIFICATION_MODES, VIEW_SYNC_MODES } from "@/lib/constants";
+import { optionalNumber } from "@/lib/validations/helpers";
 
 const platformOverrideSchema = z.object({
   syncMode: z.enum(VIEW_SYNC_MODES).optional(),
@@ -9,6 +10,19 @@ const platformOverrideSchema = z.object({
 export const platformSettingsSchema = z.object({
   minWithdrawAmount: z.coerce.number().min(0).max(1_000_000_000),
   adminTransferFee: z.coerce.number().min(0).max(1_000_000_000),
+  cutoffDayOfMonth: optionalNumber(
+    z.coerce
+      .number({ invalid_type_error: "Tanggal tutup buku harus angka 1-28" })
+      .int("Tanggal tutup buku harus bilangan bulat")
+      .min(1, "Tanggal tutup buku minimal 1")
+      .max(28, "Tanggal tutup buku maksimal 28"),
+  ),
+  payoutDayOfMonth: z.coerce
+    .number({ invalid_type_error: "Tanggal transfer harus angka 1-28" })
+    .int("Tanggal transfer harus bilangan bulat")
+    .min(1, "Tanggal transfer minimal 1")
+    .max(28, "Tanggal transfer maksimal 28"),
+  autoCutoffEnabled: z.boolean(),
   viewSyncMode: z.enum(VIEW_SYNC_MODES),
   verificationMode: z.enum(VERIFICATION_MODES),
   dailyScrapeQuota: z.coerce.number().int().min(0).max(10_000),

@@ -38,8 +38,10 @@ export type ReadingRowData = {
   recommendation: ReadingRecommendation;
   /** Sudah diformat di server supaya tidak beda antara server dan browser. */
   scrapedLabel: string;
-  /** Ditahan admin: tidak bisa disetujui, dan sync tidak membaca ulang sampai dilanjutkan. */
+  /** Ditahan admin: tidak bisa disetujui, dan tidak dicek ulang sampai dilanjutkan. */
   held: boolean;
+  /** Kampanye dibayar bulanan: pendapatan menunggu tutup buku, bukan langsung ke saldo. */
+  monthly: boolean;
 };
 
 const QUICK_REJECT_REASONS = [
@@ -84,6 +86,7 @@ export function ReadingsQueue({ rows }: { rows: ReadingRowData[] }) {
   const approveTotal = approveRows.reduce((sum, r) => sum + r.earnings, 0);
   const approveClippers = new Set(approveRows.map((r) => r.clipperName)).size;
   const approveNeedsCheck = approveRows.filter((r) => r.recommendation === "CHECK");
+  const approveMonthlyTotal = approveRows.filter((r) => r.monthly).reduce((sum, r) => sum + r.earnings, 0);
 
   function toggle(id: string) {
     setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
@@ -96,7 +99,7 @@ export function ReadingsQueue({ rows }: { rows: ReadingRowData[] }) {
 
   async function resumeIds(ids: string[]) {
     const ok = await run(() => postJson("/api/admin/view-readings/resume", { ids }), {
-      success: "Dilanjutkan. Views dibaca ulang di sync berikutnya.",
+      success: "Dilanjutkan. Views dicek ulang pada pengecekan berikutnya.",
     });
     if (ok) setSelected((cur) => cur.filter((id) => !ids.includes(id)));
   }
@@ -115,7 +118,7 @@ export function ReadingsQueue({ rows }: { rows: ReadingRowData[] }) {
     <>
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
         <Button size="sm" variant="outline" className="max-sm:flex-1" disabled={selectable.length === 0} onClick={() => setSelected(allSelected ? [] : selectable.map((r) => r.id))}>
-          {allSelected ? "Batal pilih semua" : "Pilih semua"}
+          {allSelected ? "Batal pilih" : "Pilih halaman ini"}
         </Button>
         <Button size="sm" variant="outline" className="max-sm:flex-1" disabled={safeIds.length === 0} onClick={() => setSelected(safeIds)}>
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> Pilih yang aman ({safeIds.length})
@@ -148,7 +151,7 @@ export function ReadingsQueue({ rows }: { rows: ReadingRowData[] }) {
                 checked={allSelected}
                 onChange={() => setSelected(allSelected ? [] : selectable.map((r) => r.id))}
                 disabled={selectable.length === 0}
-                aria-label="Pilih semua"
+                aria-label="Pilih semua di halaman ini"
               />
             </Th>
             <Th>Video</Th>
@@ -261,7 +264,7 @@ export function ReadingsQueue({ rows }: { rows: ReadingRowData[] }) {
         open={approveIds !== null}
         onOpenChange={(open) => !open && setApproveIds(null)}
         title="Setujui views dan pendapatan"
-        description="Setelah disetujui, pendapatan langsung masuk ke saldo clipper dan memotong budget kampanye. Ini tidak bisa dibatalkan dari sini."
+        description="Setelah disetujui, budget kampanye langsung terpakai. Kampanye per video langsung menambah saldo clipper; kampanye bulanan masuk saldo saat tutup buku. Ini tidak bisa dibatalkan dari sini."
         footer={
           <>
             <Button variant="outline" onClick={() => setApproveIds(null)}>
@@ -285,10 +288,15 @@ export function ReadingsQueue({ rows }: { rows: ReadingRowData[] }) {
       >
         <div className="rounded-tremor-default bg-slate-50 p-3 text-tremor-default text-slate-700">
           <p>
-            <strong className="tabular text-slate-900">{formatIDR(approveTotal)}</strong> akan masuk ke saldo{" "}
+            <strong className="tabular text-slate-900">{formatIDR(approveTotal)}</strong> untuk{" "}
             <strong className="text-slate-900">{approveClippers}</strong> clipper dari{" "}
             <strong className="text-slate-900">{approveRows.length}</strong> video.
           </p>
+          {approveMonthlyTotal > 0 ? (
+            <p className="mt-1 text-tremor-label text-violet-700">
+              {formatIDR(approveMonthlyTotal)} dari kampanye bulanan, masuk saldo saat tutup buku.
+            </p>
+          ) : null}
         </div>
         <ul className="mt-3 max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-tremor-default border border-slate-200 text-tremor-label">
           {approveRows.map((r) => (
@@ -317,8 +325,8 @@ export function ReadingsQueue({ rows }: { rows: ReadingRowData[] }) {
       <Dialog
         open={rejectIds !== null}
         onOpenChange={(open) => !open && setRejectIds(null)}
-        title="Tolak views hasil scraper"
-        description="Angka scraper tidak dipakai dan saldo clipper tidak berubah. Sync berikutnya akan membaca ulang video ini."
+        title="Tolak views hasil pengecekan"
+        description="Angka ini tidak dipakai dan saldo clipper tidak berubah. Video akan dicek ulang pada pengecekan berikutnya."
         footer={
           <>
             <Button variant="outline" onClick={() => setRejectIds(null)}>
@@ -425,7 +433,7 @@ export function ReadingsQueue({ rows }: { rows: ReadingRowData[] }) {
                 <dd className="tabular font-medium text-slate-900">{formatInt(detail.previousViews)}</dd>
               </div>
               <div>
-                <dt className="text-tremor-label text-slate-500">Views dari scraper</dt>
+                <dt className="text-tremor-label text-slate-500">Views hasil pengecekan</dt>
                 <dd className="tabular font-medium text-slate-900">{formatInt(detail.latestViews)}</dd>
               </div>
             </dl>

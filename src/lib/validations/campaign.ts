@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CAMPAIGN_STATUSES, CUTOFF_MODES, PLATFORMS } from "@/lib/constants";
+import { CAMPAIGN_STATUSES, CUTOFF_MODES, PLATFORMS, SETTLEMENT_MODES } from "@/lib/constants";
 import { optionalNumber } from "@/lib/validations/helpers";
 
 const moneyField = (label: string) =>
@@ -10,7 +10,7 @@ const moneyField = (label: string) =>
 
 export const platformRateSchema = z.object({
   platform: z.enum(PLATFORMS),
-  cpmRate: moneyField("CPM"),
+  cpmRate: moneyField("Tarif"),
   isEnabled: z.boolean(),
 });
 
@@ -36,8 +36,16 @@ export const campaignBaseSchema = z.object({
   thumbnailKey: z.string().max(120).nullable().optional(),
   totalBudget: moneyField("Total budget").positive("Total budget harus lebih dari 0"),
   minViewsThreshold: z.coerce.number().int().min(0).max(1_000_000_000),
-  maxEarnPerVideo: optionalNumber(z.coerce.number().nonnegative("Cap per video tidak boleh negatif")),
+  maxEarnPerVideo: optionalNumber(z.coerce.number().nonnegative("Batas pendapatan per video tidak boleh negatif")),
+  maxViewsPerVideo: optionalNumber(
+    z.coerce
+      .number({ invalid_type_error: "Batas views per video harus angka" })
+      .int("Batas views per video harus bilangan bulat")
+      .min(1, "Batas views per video minimal 1")
+      .max(1_000_000_000, "Batas views per video terlalu besar"),
+  ),
   cutoffMode: z.enum(CUTOFF_MODES),
+  settlementMode: z.enum(SETTLEMENT_MODES, { errorMap: () => ({ message: "Pilih cara pembayaran" }) }).default("PER_VIDEO"),
   cutoffDays: optionalNumber(z.coerce.number().int().min(1).max(365)),
   endDate: z.preprocess(
     (v) => (v === "" || v === undefined || v === null ? null : v),
@@ -49,6 +57,13 @@ export const campaignBaseSchema = z.object({
 export const campaignSchema = campaignBaseSchema.superRefine((val, ctx) => {
   if (val.cutoffMode === "TIME_LIMIT" && !val.cutoffDays) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cutoffDays"], message: "Isi jumlah hari batas waktu" });
+  }
+  if (val.maxViewsPerVideo != null && val.maxViewsPerVideo < val.minViewsThreshold) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["maxViewsPerVideo"],
+      message: "Batas views per video tidak boleh lebih kecil dari minimum views agar dibayar",
+    });
   }
   const enabled = val.platformRates.filter((r) => r.isEnabled);
   if (enabled.length === 0) {

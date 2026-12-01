@@ -7,6 +7,10 @@ import {
   PAYOUT_STATUS_LABELS,
   PLATFORM_COLORS,
   PLATFORM_LABELS,
+  SETTLEMENT_MODE_COLORS,
+  SETTLEMENT_MODE_LABELS,
+  SETTLEMENT_PERIOD_STATUS_COLORS,
+  SETTLEMENT_PERIOD_STATUS_LABELS,
   SOCIAL_ACCOUNT_STATUS_COLORS,
   SOCIAL_ACCOUNT_STATUS_LABELS,
   SUBMISSION_STATUS_COLORS,
@@ -57,9 +61,11 @@ export function Badge({
   );
 }
 
-type Kind = "submission" | "payout" | "campaign" | "social" | "platform";
+type Kind = "submission" | "payout" | "campaign" | "social" | "platform" | "settlementMode" | "period";
 
 const MAPS: Record<Kind, { labels: Record<string, string>; colors: Record<string, BadgeColor> }> = {
+  settlementMode: { labels: SETTLEMENT_MODE_LABELS, colors: SETTLEMENT_MODE_COLORS },
+  period: { labels: SETTLEMENT_PERIOD_STATUS_LABELS, colors: SETTLEMENT_PERIOD_STATUS_COLORS },
   submission: { labels: SUBMISSION_STATUS_LABELS, colors: SUBMISSION_STATUS_COLORS },
   payout: { labels: PAYOUT_STATUS_LABELS, colors: PAYOUT_STATUS_COLORS },
   campaign: { labels: CAMPAIGN_STATUS_LABELS, colors: CAMPAIGN_STATUS_COLORS },
@@ -71,7 +77,7 @@ const MAPS: Record<Kind, { labels: Record<string, string>; colors: Record<string
 export function StatusBadge({ kind, value }: { kind: Kind; value: string }) {
   const map = MAPS[kind];
   return (
-    <Badge color={map.colors[value] ?? "slate"} dot={kind !== "platform"}>
+    <Badge color={map.colors[value] ?? "slate"} dot={kind !== "platform" && kind !== "settlementMode"}>
       {map.labels[value] ?? value}
     </Badge>
   );

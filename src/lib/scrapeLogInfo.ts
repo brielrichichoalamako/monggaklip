@@ -1,4 +1,4 @@
-// Penjelasan dan rekomendasi untuk setiap hasil log scraper. Fungsi murni, aman dipakai di server dan client.
+// Penjelasan dan rekomendasi untuk setiap hasil pengecekan views otomatis. Fungsi murni, aman dipakai di server dan client.
 
 import type { BadgeColor } from "@/lib/constants";
 
@@ -10,6 +10,7 @@ export const LOG_CODES = [
   "UPSTREAM_ERROR",
   "UNEXPECTED_ERROR",
   "QUEUED",
+  "APPLIED",
   "UNCHANGED",
   "SUBMIT_CHECK",
 ] as const;
@@ -29,72 +30,77 @@ export const LOG_CODE_INFO: Record<LogCode, Info> = {
   NOT_FOUND: {
     label: "Video tidak ditemukan",
     color: "red",
-    explanation: "Scraper tidak menemukan data views untuk link ini. Video bisa saja sudah dihapus, diprivat, dibatasi wilayah, atau linknya bukan video sungguhan.",
+    explanation: "Data views untuk link ini tidak ditemukan. Video bisa saja sudah dihapus, diprivat, dibatasi wilayah, atau linknya bukan video sungguhan.",
     steps: [
       "Buka link video dan pastikan masih bisa diputar.",
-      "Jika video tidak bisa dibuka atau hanya data contoh, tolak setoran itu supaya berhenti ikut di sync dan tidak memakan kuota.",
-      "Jika video normal, jalankan sync lagi nanti. Platform kadang menolak sementara.",
+      "Jika video tidak bisa dibuka atau hanya data contoh, tolak setoran itu supaya tidak terus dicek dan tidak memakan jatah harian.",
+      "Jika video normal, klik Cek views sekarang lagi nanti. Platform kadang menolak sementara.",
       "Jika perlu angkanya sekarang, buka halaman setoran lalu pakai Input views.",
     ],
   },
   RATE_LIMITED: {
-    label: "Kuota atau saldo habis",
+    label: "Kredit pengecekan habis",
     color: "amber",
-    explanation: "Penyedia data menolak karena kuota atau kredit habis. Sync otomatis berhenti sampai kuota pulih.",
+    explanation: "Penyedia data views menolak karena kredit habis. Pengecekan otomatis berhenti sampai kredit tersedia lagi.",
     steps: [
-      "TikTok dan Instagram: cek sisa kredit di console.apify.com/billing, lalu tambah paket atau tunggu kredit bulanan diperbarui.",
-      "YouTube: cek kuota YouTube Data API di Google Cloud Console.",
+      "Cek sisa kredit di akun Apify (console.apify.com/billing), lalu tambah paket atau tunggu kredit bulanan diperbarui.",
       "Sambil menunggu, isi views lewat Input views supaya clipper tidak tertahan.",
     ],
   },
   NOT_CONFIGURED: {
-    label: "Kredensial belum benar",
+    label: "Kunci belum benar",
     color: "amber",
-    explanation: "Token atau kunci API belum diisi, atau ditolak oleh penyedia data.",
+    explanation: "Kunci pengecekan views belum diisi, atau ditolak oleh penyedia data.",
     steps: [
-      "Buka Pengaturan, lalu isi atau ganti kolom Apify (TikTok dan Instagram) atau YouTube Data API.",
-      "Pastikan yang ditempel adalah API token dari console.apify.com/settings/integrations, bukan kata sandi.",
-      "Klik Simpan kredensial, lalu jalankan Sync views sekarang.",
+      "Buka Pengaturan, lalu isi atau ganti kolom Apify (sumber views).",
+      "Pastikan yang ditempel adalah token dari console.apify.com/settings/integrations, bukan kata sandi.",
+      "Klik Simpan, lalu klik Cek views sekarang.",
     ],
   },
   TIMEOUT: {
-    label: "Scraper terlalu lama",
+    label: "Pengecekan terlalu lama",
     color: "amber",
-    explanation: "Scraper tidak membalas dalam batas waktu. Biasanya sementara.",
+    explanation: "Penyedia data tidak membalas dalam batas waktu. Biasanya sementara.",
     steps: [
-      "Jalankan sync lagi beberapa menit kemudian.",
-      "Jika sering terjadi, cek status Apify di status.apify.com atau kurangi frekuensi sync.",
+      "Klik Cek views sekarang lagi beberapa menit kemudian.",
+      "Jika sering terjadi, cek status layanan di status.apify.com atau perpanjang jeda cek ulang di Pengaturan.",
     ],
   },
   UPSTREAM_ERROR: {
     label: "Penyedia data bermasalah",
     color: "red",
-    explanation: "Penyedia data (Apify atau Google) membalas dengan error atau format yang tidak dikenali.",
+    explanation: "Penyedia data views membalas dengan galat atau format yang tidak dikenali.",
     steps: [
       "Coba lagi nanti. Gangguan di penyedia data biasanya cepat pulih.",
-      "Jika berulang, buka Apify Console > Runs, lihat run yang gagal, lalu cek pesannya.",
+      "Jika berulang, buka akun Apify > Runs, lihat proses yang gagal, lalu cek pesannya.",
     ],
   },
   UNEXPECTED_ERROR: {
     label: "Kesalahan tak terduga",
     color: "red",
-    explanation: "Terjadi kesalahan di dalam aplikasi saat memproses hasil scraper.",
+    explanation: "Terjadi kesalahan di dalam aplikasi saat memproses hasil pengecekan.",
     steps: [
-      "Baca pesan lengkap di bawah, lalu cek log server untuk jejaknya.",
+      "Baca pesan lengkap di bawah dan teruskan ke tim teknis jika berulang.",
       "Isi views lewat Input views jika angkanya mendesak.",
     ],
   },
   QUEUED: {
-    label: "Menunggu persetujuan",
-    color: "blue",
-    explanation: "Views berhasil diambil dan menunggu persetujuan admin. Saldo clipper belum berubah.",
-    steps: ["Buka halaman Verifikasi views, cek angka di antrean Menunggu persetujuan, lalu setujui atau tolak."],
+    label: "Perlu ditinjau",
+    color: "amber",
+    explanation: "Views berhasil diambil, tetapi angkanya janggal (misalnya lonjakan atau pendapatan besar), jadi menunggu tinjauan admin. Saldo clipper belum berubah.",
+    steps: ["Buka halaman Verifikasi views, cek angka dan tanda peringatannya, lalu setujui atau tolak."],
+  },
+  APPLIED: {
+    label: "Langsung dicatat",
+    color: "emerald",
+    explanation: "Views berhasil diambil dan wajar, jadi langsung dicatat tanpa menunggu persetujuan.",
+    steps: ["Tidak perlu tindakan."],
   },
   SUBMIT_CHECK: {
     label: "Cek saat disetor",
     color: "blue",
-    explanation: "Video dicek otomatis begitu clipper menyetor. Views ini hanya informasi untuk review dan belum dibayar.",
-    steps: ["Buka Review setoran. Jika video valid, setujui. Views mulai dihitung dan dibayar di sinkronisasi berikutnya."],
+    explanation: "Video dicek otomatis begitu clipper menyetor. Views ini ditampilkan saat review dan akan dicatat bersamaan dengan persetujuan setoran.",
+    steps: ["Buka Review setoran. Jika video valid, setujui. Views saat disetor langsung dihitung."],
   },
   UNCHANGED: {
     label: "Tidak ada perubahan",

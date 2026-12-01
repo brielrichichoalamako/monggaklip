@@ -3,7 +3,8 @@ import { jsonError, jsonFromError, jsonOk, parseBody } from "@/lib/http";
 import { guardMutation, MINUTE } from "@/lib/auth/apiGuard";
 import { reviewSubmission } from "@/services/submissions";
 import { notifySubmissionReviewed } from "@/services/notifications";
-import { scrapeOnApprove } from "@/services/viewSyncEngine";
+import { settleViewsOnApprove } from "@/services/viewSyncEngine";
+import { formatIDR, formatInt } from "@/lib/finance";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,8 +20,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
   try {
     const result = await reviewSubmission(submissionId, parsed.data);
     const approved = parsed.data.action === "APPROVE";
-    // Setelah disetujui, ambil views sekali di latar belakang agar langsung masuk antrean verifikasi.
-    if (approved) void scrapeOnApprove(submissionId);
+    // Satu keputusan, satu langkah: views yang terbaca saat disetor langsung dicatat bersama persetujuan.
+    const settled = approved ? await settleViewsOnApprove(submissionId) : null;
     await notifySubmissionReviewed({
       clipper: result.clipper,
       campaignTitle: result.campaign.title,
@@ -28,7 +29,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
       approved,
       reason: result.rejectionReason,
     });
-    return jsonOk({ ok: true, message: approved ? "Setoran disetujui" : "Setoran ditolak" });
+    const approvedMessage = settled?.applied
+      ? `Setoran disetujui. ${formatInt(settled.views)} views langsung dihitung${settled.earnings > 0 ? ` (+${formatIDR(settled.earnings)})` : ""}.`
+      : "Setoran disetujui";
+    return jsonOk({ ok: true, message: approved ? approvedMessage : "Setoran ditolak" });
   } catch (err) {
     return jsonFromError(err, "admin/submissions/review", "Gagal menyimpan review");
   }

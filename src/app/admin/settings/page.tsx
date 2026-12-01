@@ -5,6 +5,9 @@ import { SettingsForm } from "@/components/admin/SettingsForm";
 import { requireRole } from "@/lib/auth/session";
 import { PLATFORMS, type ViewSyncMode } from "@/lib/constants";
 import { getSecretStatus } from "@/lib/integrationSecrets";
+import { getEffectiveQuotaUsed } from "@/lib/scrapePolicy";
+import { ScrapingProviderCard } from "@/components/admin/ScrapingProviderCard";
+import { getApifyUsage } from "@/services/scraper/apifyUsage";
 import { getPlatformConfig } from "@/services/platformConfig";
 
 export const metadata = { title: "Pengaturan" };
@@ -23,7 +26,14 @@ const SECRETS: Omit<CredentialField, "configured">[] = [
 
 export default async function AdminSettingsPage() {
   await requireRole("ADMIN");
-  const [cfg, secrets] = await Promise.all([getPlatformConfig(), getSecretStatus()]);
+  const [cfg, secrets, usage] = await Promise.all([getPlatformConfig(), getSecretStatus(), getApifyUsage()]);
+  const dailyUsed = getEffectiveQuotaUsed({
+    viewSyncMode: cfg.viewSyncMode,
+    dailyScrapeQuota: cfg.row.dailyScrapeQuota,
+    scrapeIntervalHours: cfg.row.scrapeIntervalHours,
+    quotaUsedToday: cfg.row.quotaUsedToday,
+    quotaResetAt: cfg.row.quotaResetAt,
+  });
   const platforms = Object.fromEntries(
     PLATFORMS.map((p) => [p, { enabled: cfg.overrides[p]?.enabled !== false, syncMode: (cfg.overrides[p]?.syncMode ?? "") as ViewSyncMode | "" }]),
   ) as Record<(typeof PLATFORMS)[number], { enabled: boolean; syncMode: ViewSyncMode | "" }>;
@@ -38,6 +48,9 @@ export default async function AdminSettingsPage() {
               initial={{
                 minWithdrawAmount: Number(cfg.row.minWithdrawAmount),
                 adminTransferFee: Number(cfg.row.adminTransferFee),
+                cutoffDayOfMonth: cfg.row.cutoffDayOfMonth,
+                payoutDayOfMonth: cfg.row.payoutDayOfMonth,
+                autoCutoffEnabled: cfg.row.autoCutoffEnabled,
                 viewSyncMode: cfg.viewSyncMode,
                 verificationMode: cfg.verificationMode,
                 dailyScrapeQuota: cfg.row.dailyScrapeQuota,
@@ -47,10 +60,13 @@ export default async function AdminSettingsPage() {
             />
           </CardBody>
         </Card>
-        <Card className="h-fit">
-          <CardHeader title="Kredensial server" description="Nilai tidak pernah ditampilkan. Isian di sini dipakai lebih dulu daripada .env. Kolom kosong tidak mengubah yang sudah tersimpan." />
-          <CredentialsForm fields={SECRETS.map((field) => ({ ...field, configured: secrets[field.key] }))} />
-        </Card>
+        <div className="space-y-4 sm:space-y-6">
+          <ScrapingProviderCard usage={usage} dailyUsed={dailyUsed} dailyLimit={cfg.row.dailyScrapeQuota} />
+          <Card className="h-fit">
+            <CardHeader title="Kredensial server" description="Nilai tidak pernah ditampilkan. Isian di sini dipakai lebih dulu daripada .env. Kolom kosong tidak mengubah yang sudah tersimpan." />
+            <CredentialsForm fields={SECRETS.map((field) => ({ ...field, configured: secrets[field.key] }))} />
+          </Card>
+        </div>
       </div>
     </>
   );

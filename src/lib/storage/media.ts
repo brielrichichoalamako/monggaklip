@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import { del as blobDel, get as blobGet, put as blobPut } from "@vercel/blob";
 import { getMediaRoot } from "@/lib/env";
 import { RECEIPT_ALLOWED_MIME, RECEIPT_MAX_BYTES, RECEIPT_MAX_DIMENSION } from "@/lib/constants";
 
@@ -11,6 +12,11 @@ import { RECEIPT_ALLOWED_MIME, RECEIPT_MAX_BYTES, RECEIPT_MAX_DIMENSION } from "
  * Database hanya menyimpan object key relatif, misalnya `receipts/2026/11/ab12.webp`.
  * Tidak ada URL publik untuk bukti transfer; akses lewat route yang memeriksa session.
  */
+
+/** Di Vercel (disk sementara) media disimpan di Vercel Blob; lokal/Hostinger tetap pakai disk. */
+function useBlob(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+}
 
 /** Hanya folder dan karakter yang diizinkan. Mencegah path traversal dari input. */
 const OBJECT_KEY_PATTERN = /^(receipts|campaigns|site)\/\d{4}\/\d{2}\/[a-f0-9]{32}\.webp$/;
@@ -99,6 +105,21 @@ export async function saveReceiptImage(input: Uint8Array, prefix: "receipts" | "
   const name = `${randomBytes(16).toString("hex")}.webp`;
   const objectKey = assertValidObjectKey(`${prefix}/${yyyy}/${mm}/${name}`);
 
+  if (useBlob()) {
+    await blobPut(objectKey, processed.data, {
+      access: "private",
+      contentType: "image/webp",
+      addRandomSuffix: false,
+      allowOverwrite: true,
+    });
+    return {
+      objectKey,
+      bytes: processed.data.byteLength,
+      width: processed.info.width,
+      height: processed.info.height,
+    };
+  }
+
   const fullPath = resolveMediaPath(objectKey);
   await mkdir(path.dirname(fullPath), { recursive: true });
 
@@ -120,9 +141,20 @@ export async function saveReceiptImage(input: Uint8Array, prefix: "receipts" | "
 }
 
 export async function readMedia(objectKey: string): Promise<Buffer> {
+  if (useBlob()) {
+    const result = await blobGet(assertValidObjectKey(objectKey), { access: "private" });
+    if (!result || result.statusCode !== 200) {
+      throw new MediaValidationError("File media tidak ditemukan");
+    }
+    return Buffer.from(await new Response(result.stream).arrayBuffer());
+  }
   return readFile(resolveMediaPath(objectKey));
 }
 
 export async function deleteMedia(objectKey: string): Promise<void> {
+  if (useBlob()) {
+    await blobDel(assertValidObjectKey(objectKey));
+    return;
+  }
   await rm(resolveMediaPath(objectKey), { force: true });
 }

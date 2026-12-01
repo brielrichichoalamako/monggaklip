@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { CampaignForm } from "@/components/admin/CampaignForm";
 import { campaignToFormInitial } from "@/components/admin/campaign-form-values";
 import { requireRole } from "@/lib/auth/session";
-import { getCampaign } from "@/services/campaigns";
+import { getCampaign, hasRecordedEarnings } from "@/services/campaigns";
 
 export const metadata = { title: "Edit kampanye" };
 
@@ -14,6 +14,7 @@ export default async function EditCampaignPage({ params }: { params: { campaignI
   await requireRole("ADMIN");
   const campaign = await getCampaign(params.campaignId);
   if (!campaign) notFound();
+  const settlementLocked = await hasRecordedEarnings(campaign.id);
 
   return (
     <>
@@ -28,7 +29,7 @@ export default async function EditCampaignPage({ params }: { params: { campaignI
       />
       <Card>
         <CardBody className="p-4 sm:p-6">
-          <CampaignForm initial={campaignToFormInitial(campaign)} />
+          <CampaignForm initial={campaignToFormInitial(campaign, settlementLocked)} />
         </CardBody>
       </Card>
     </>

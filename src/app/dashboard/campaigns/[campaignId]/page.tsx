@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, Clock, Download, ExternalLink, Eye, FolderDown, ShieldCheck, Wallet } from "lucide-react";
+import { CalendarClock, ChevronLeft, Clock, Download, ExternalLink, Eye, FolderDown, ShieldCheck, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
@@ -12,7 +12,7 @@ import { SubmitClipForm } from "@/components/clipper/SubmitClipForm";
 import { requireRole } from "@/lib/auth/session";
 import { formatIDR, formatInt } from "@/lib/finance";
 import { formatDate, formatRelative, shortUrl } from "@/lib/format";
-import { PLATFORM_LABELS, type Platform } from "@/lib/constants";
+import { PLATFORM_LABELS, SETTLEMENT_MODE_HINTS, TERMS, type Platform } from "@/lib/constants";
 import { getOpenCampaign } from "@/services/campaigns";
 import { listVerifiedAccountsForUser } from "@/services/socialAccounts";
 import { listSubmissionsClipper } from "@/services/submissions";
@@ -44,6 +44,10 @@ export default async function ClipperCampaignDetailPage({ params }: { params: { 
     campaign.maxEarnPerVideo !== null
       ? { icon: Wallet, text: `Pendapatan maksimal ${formatIDR(campaign.maxEarnPerVideo)} per video.` }
       : { icon: Wallet, text: "Tidak ada batas pendapatan per video." },
+    ...(campaign.maxViewsPerVideo !== null
+      ? [{ icon: Eye, text: `Views yang dibayar maksimal ${formatInt(campaign.maxViewsPerVideo)} per video. Views di atasnya tidak dibayar.` }]
+      : []),
+    { icon: CalendarClock, text: SETTLEMENT_MODE_HINTS[campaign.settlementMode] },
     { icon: ShieldCheck, text: "Video harus diunggah dari akun yang sudah terverifikasi." },
   ];
 
@@ -56,7 +60,12 @@ export default async function ClipperCampaignDetailPage({ params }: { params: { 
           </Link>
         }
         title={campaign.title}
-        description={campaign.endDate ? `Berakhir ${formatDate(campaign.endDate)}` : "Berjalan sampai budget habis"}
+        description={
+          <span className="flex flex-wrap items-center gap-2">
+            <StatusBadge kind="settlementMode" value={campaign.settlementMode} />
+            <span>{campaign.endDate ? `Berakhir ${formatDate(campaign.endDate)}` : "Berjalan sampai budget habis"}</span>
+          </span>
+        }
       />
 
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-3">
@@ -144,7 +153,7 @@ export default async function ClipperCampaignDetailPage({ params }: { params: { 
 
         <div className="space-y-4 sm:space-y-6">
           <Card>
-            <CardHeader title="Tarif per 1.000 views" />
+            <CardHeader title={TERMS.rate} />
             <ul className="divide-y divide-slate-100">
               {campaign.rates
                 .filter((r) => r.isEnabled)

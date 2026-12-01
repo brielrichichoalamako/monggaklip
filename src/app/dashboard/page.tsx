@@ -1,18 +1,19 @@
 import Link from "next/link";
 import { ArrowRight, Banknote, CheckCircle2, Circle, Eye, Film, Megaphone, TrendingUp, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PlatformIcon } from "@/components/ui/brand";
-import { TrendChart } from "@/components/charts";
 import { CampaignCard } from "@/components/campaign/CampaignCard";
+import { PerformanceChartCard } from "@/components/analytics/PerformanceView";
 import { requireRole } from "@/lib/auth/session";
 import { formatIDR, formatInt } from "@/lib/finance";
 import { shortUrl } from "@/lib/format";
+import { TERMS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import { getClipperStats, getDailySeries } from "@/services/analytics";
+import { getClipperStats, getPerformance } from "@/services/analytics";
 import { listOpenCampaigns } from "@/services/campaigns";
 import { getOnboardingStatus } from "@/services/clippers";
 import { getWalletSummary } from "@/services/wallet";
@@ -21,15 +22,16 @@ export const metadata = { title: "Dashboard" };
 
 export default async function ClipperDashboardPage() {
   const user = await requireRole("CLIPPER");
-  const [wallet, stats, series, onboarding, campaigns] = await Promise.all([
+  const [wallet, stats, performance, onboarding, campaigns] = await Promise.all([
     getWalletSummary(user.id),
     getClipperStats(user.id),
-    getDailySeries(30, user.id),
+    getPerformance({ clipperId: user.id, range: "30d" }),
     getOnboardingStatus(user.id),
     listOpenCampaigns(3),
   ]);
 
-  const earned30 = series.reduce((a, p) => a + p.Pendapatan, 0);
+  const earned30 = performance.totals.earned;
+  const accrued = performance.totals.accrued;
   const steps = [
     {
       done: onboarding.hasBankAccount,
@@ -101,13 +103,26 @@ export default async function ClipperDashboardPage() {
           className="col-span-2 xl:col-span-1"
           label="Saldo tersedia"
           value={formatIDR(wallet.balance)}
-          hint={wallet.pendingPayout ? `${formatIDR(wallet.pendingPayout.amountRequested)} sedang diproses` : "Siap ditarik"}
+          hint={
+            wallet.pendingPayout
+              ? `${formatIDR(wallet.pendingPayout.amountRequested)} sedang diproses`
+              : accrued > 0
+                ? `+${formatIDR(accrued)} ${TERMS.accrued.toLowerCase()}`
+                : "Siap ditarik"
+          }
           icon={<Wallet className="h-4 w-4" />}
           tone="emerald"
           href="/dashboard/wallet"
         />
         <KpiCard label="Total pendapatan" value={formatIDR(wallet.totalEarned)} hint={`${formatIDR(earned30)} dalam 30 hari`} icon={<TrendingUp className="h-4 w-4" />} />
-        <KpiCard label="Total views" value={formatInt(stats.totalViews)} hint="Dari video yang disetujui" icon={<Eye className="h-4 w-4" />} tone="violet" />
+        <KpiCard
+          label="Total views"
+          value={formatInt(stats.totalViews)}
+          hint={`${formatInt(performance.totals.campaignsJoined)} kampanye diikuti`}
+          icon={<Eye className="h-4 w-4" />}
+          tone="violet"
+          href="/dashboard/performa"
+        />
         <KpiCard
           label="Video aktif"
           value={formatInt(approved)}
@@ -119,12 +134,17 @@ export default async function ClipperDashboardPage() {
       </div>
 
       <div className="mt-5 grid gap-4 sm:mt-6 sm:gap-6 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader title="Pendapatan harian" description="30 hari terakhir" />
-          <CardBody>
-            <TrendChart data={series} categories={["Pendapatan"]} colors={["emerald"]} format="money" className="h-44 sm:h-56" />
-          </CardBody>
-        </Card>
+        <div className="xl:col-span-2">
+          <PerformanceChartCard
+            data={performance}
+            title="Views dan pendapatan, 30 hari"
+            action={
+              <Link href="/dashboard/performa" className="inline-flex items-center gap-1 text-tremor-label font-medium text-blue-600 hover:underline">
+                Lihat performa <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              </Link>
+            }
+          />
+        </div>
         <Card>
           <CardHeader
             title="Video terbaik"

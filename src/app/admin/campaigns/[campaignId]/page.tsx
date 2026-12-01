@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, ExternalLink, Eye, FolderDown, Pencil, Users, Wallet } from "lucide-react";
+import { BarChart3, ChevronLeft, ExternalLink, Eye, FolderDown, Pencil, Users, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
@@ -16,7 +16,7 @@ import { ConfirmActionButton } from "@/components/ui/confirm-action";
 import { requireRole } from "@/lib/auth/session";
 import { formatIDR, formatInt } from "@/lib/finance";
 import { formatDate, formatRelative, shortUrl } from "@/lib/format";
-import { PLATFORM_LABELS, SUBMISSION_STATUS_LABELS, SUBMISSION_STATUSES } from "@/lib/constants";
+import { PLATFORM_LABELS, SETTLEMENT_MODE_LABELS, SUBMISSION_STATUS_LABELS, SUBMISSION_STATUSES, TERMS } from "@/lib/constants";
 import { getCampaign, getCampaignStats } from "@/services/campaigns";
 import { listSubmissionsAdmin } from "@/services/submissions";
 
@@ -46,6 +46,7 @@ export default async function CampaignDetailPage({ params }: { params: { campaig
         description={
           <span className="flex flex-wrap items-center gap-2">
             <StatusBadge kind="campaign" value={campaign.status} />
+            <StatusBadge kind="settlementMode" value={campaign.settlementMode} />
             <span>Dibuat {formatDate(campaign.createdAt)}</span>
             {campaign.endDate ? <span>· Berakhir {formatDate(campaign.endDate)}</span> : null}
           </span>
@@ -57,12 +58,17 @@ export default async function CampaignDetailPage({ params }: { params: { campaig
                 <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit kampanye
               </Link>
             </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/admin/analytics?campaign=${campaign.id}`}>
+                <BarChart3 className="h-3.5 w-3.5" aria-hidden /> Analitik
+              </Link>
+            </Button>
             <CampaignStatusActions campaignId={campaign.id} status={campaign.status} />
             <ConfirmActionButton
               url={`/api/admin/campaigns/${campaign.id}`}
               label="Hapus"
               title="Hapus kampanye?"
-              description={`"${campaign.title}" akan dihapus permanen beserta tarif CPM-nya. Tindakan ini tidak bisa dibatalkan.`}
+              description={`"${campaign.title}" akan dihapus permanen beserta tarifnya. Tindakan ini tidak bisa dibatalkan.`}
               confirmLabel="Ya, hapus"
               redirectTo="/admin/campaigns"
               disabledReason={submissionTotal > 0 ? "Sudah ada setoran. Selesaikan kampanye, jangan dihapus." : undefined}
@@ -114,8 +120,13 @@ export default async function CampaignDetailPage({ params }: { params: { campaig
 
             <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
               <DetailItem label="Total budget" value={formatIDR(campaign.totalBudget)} />
-              <DetailItem label="Cap per video" value={campaign.maxEarnPerVideo === null ? "Tanpa batas" : formatIDR(campaign.maxEarnPerVideo)} />
-              <DetailItem label="Minimum views" value={`${formatInt(campaign.minViewsThreshold)} views`} />
+              <DetailItem label={TERMS.earnCap} value={campaign.maxEarnPerVideo === null ? "Tanpa batas" : formatIDR(campaign.maxEarnPerVideo)} />
+              <DetailItem label={TERMS.minViews} value={`${formatInt(campaign.minViewsThreshold)} views per video`} />
+              <DetailItem
+                label={TERMS.viewCap}
+                value={campaign.maxViewsPerVideo === null ? "Tanpa batas" : `${formatInt(campaign.maxViewsPerVideo)} views per video`}
+              />
+              <DetailItem label={TERMS.settlementMode} value={SETTLEMENT_MODE_LABELS[campaign.settlementMode]} />
               <DetailItem
                 label="Masa hitung views"
                 value={campaign.endDate ? `Otomatis sampai ${formatDate(campaign.endDate)}` : "Otomatis sampai budget habis"}
@@ -125,7 +136,7 @@ export default async function CampaignDetailPage({ params }: { params: { campaig
             </dl>
 
             <div>
-              <p className="text-tremor-label font-medium uppercase tracking-wide text-slate-500">Tarif CPM per 1.000 views</p>
+              <p className="text-tremor-label font-medium uppercase tracking-wide text-slate-500">{TERMS.rate}</p>
               <ul className="mt-2 grid gap-2 sm:grid-cols-3">
                 {campaign.rates.map((r) => (
                   <li

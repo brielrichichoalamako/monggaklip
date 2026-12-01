@@ -12,7 +12,13 @@ import { Dialog } from "@/components/ui/dialog";
 import { PlatformIcon } from "@/components/ui/brand";
 import { useApiAction } from "@/components/ui/use-api-action";
 import { postJson, sendJson } from "@/lib/client/api";
-import { BANK_NAMES, PLATFORM_LABELS, PLATFORMS, type Platform } from "@/lib/constants";
+import { BANK_GROUPS, BANK_NAMES, BANK_OTHER_VALUE, PLATFORM_LABELS, PLATFORMS, type Platform } from "@/lib/constants";
+
+/** Nama tujuan yang tidak ada di daftar dianggap "Lainnya" supaya tetap bisa diedit. */
+function bankChoiceOf(name: string | undefined | null): { choice: string; custom: string } {
+  if (!name) return { choice: "", custom: "" };
+  return BANK_NAMES.includes(name) ? { choice: name, custom: "" } : { choice: BANK_OTHER_VALUE, custom: name };
+}
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
@@ -97,12 +103,16 @@ export function BankAccountForm({
 }) {
   const { pending, run } = useApiAction();
   const [editing, setEditing] = useState(Boolean(onboarding));
-  const [bankName, setBankName] = useState(initial?.bankName ?? "");
+  const [bankChoice, setBankChoice] = useState(bankChoiceOf(initial?.bankName).choice);
+  const [bankCustom, setBankCustom] = useState(bankChoiceOf(initial?.bankName).custom);
+  const bankName = bankChoice === BANK_OTHER_VALUE ? bankCustom.trim() : bankChoice;
   const [accountNumber, setAccountNumber] = useState(initial?.accountNumber ?? "");
   const [holder, setHolder] = useState(initial?.accountHolderName ?? "");
 
   function open() {
-    setBankName(initial?.bankName ?? "");
+    const c = bankChoiceOf(initial?.bankName);
+    setBankChoice(c.choice);
+    setBankCustom(c.custom);
     setAccountNumber(initial?.accountNumber ?? "");
     setHolder(initial?.accountHolderName ?? "");
     setEditing(true);
@@ -142,25 +152,39 @@ export function BankAccountForm({
         });
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Bank / e-wallet" htmlFor="bank">
-          <Select id="bank" value={bankName} onChange={(e) => setBankName(e.target.value)}>
+          <Select id="bank" value={bankChoice} onChange={(e) => setBankChoice(e.target.value)}>
             <option value="" disabled>
               Pilih...
             </option>
-            {BANK_NAMES.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
+            {Object.entries(BANK_GROUPS).map(([group, names]) => (
+              <optgroup key={group} label={group}>
+                {names.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </optgroup>
             ))}
+            <option value={BANK_OTHER_VALUE}>Lainnya (tulis sendiri)</option>
           </Select>
         </Field>
+        {bankChoice === BANK_OTHER_VALUE ? (
+          <div className="sm:col-span-2">
+            <Field label="Nama bank / e-wallet" htmlFor="bank-custom" hint="Tulis nama lengkap tujuan pencairan Anda.">
+              <Input id="bank-custom" value={bankCustom} onChange={(e) => setBankCustom(e.target.value)} maxLength={60} placeholder="Contoh: Bank Nagari" autoFocus />
+            </Field>
+          </div>
+        ) : null}
         <Field label="Nomor rekening / HP" htmlFor="acc">
           <Input id="acc" inputMode="numeric" className="tabular" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/[^\d]/g, ""))} maxLength={20} />
         </Field>
-        <Field label="Nama pemilik" htmlFor="holder" hint="Harus sama dengan nama di rekening.">
-          <Input id="holder" value={holder} onChange={(e) => setHolder(e.target.value)} maxLength={100} />
-        </Field>
+        <div className="sm:col-span-2">
+          <Field label="Nama pemilik" htmlFor="holder" hint="Harus sama dengan nama di rekening.">
+            <Input id="holder" value={holder} onChange={(e) => setHolder(e.target.value)} maxLength={100} />
+          </Field>
+        </div>
       </div>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         {onboarding ? (
@@ -172,7 +196,7 @@ export function BankAccountForm({
             Batal
           </Button>
         )}
-        <Button type="submit" pending={pending} disabled={!bankName}>
+        <Button type="submit" pending={pending} disabled={bankName.length < 2}>
           {pending ? "Menyimpan..." : onboarding ? "Simpan dan selesai" : initial ? "Perbarui rekening" : "Simpan rekening"}
         </Button>
       </div>
@@ -244,7 +268,7 @@ export function SocialAccountsManager({ accounts }: { accounts: Account[] }) {
 
       {adding ? (
       <form
-        className="rounded-tremor-default border border-slate-200 bg-slate-50/60 p-4"
+        className="rounded-tremor-default border border-slate-200 bg-slate-50/60 p-4 sm:p-5"
         onSubmit={async (e) => {
           e.preventDefault();
           const ok = await run(() => postJson<{ verificationCode: string }>("/api/clipper/social-accounts", { platform, username, profileUrl }), {
@@ -258,7 +282,7 @@ export function SocialAccountsManager({ accounts }: { accounts: Account[] }) {
         }}
       >
         <p className="mb-3 text-tremor-default font-medium text-slate-900">Tambah akun</p>
-        <div className="grid gap-3 sm:grid-cols-[160px,1fr,1.4fr,auto] sm:items-end">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Platform" htmlFor="sp">
             <Select id="sp" value={platform} onChange={(e) => setPlatform(e.target.value as Platform)}>
               {PLATFORMS.map((p) => (
@@ -271,10 +295,12 @@ export function SocialAccountsManager({ accounts }: { accounts: Account[] }) {
           <Field label="Username" htmlFor="su">
             <Input id="su" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="@username" />
           </Field>
-          <Field label="URL profil" htmlFor="sl">
-            <Input id="sl" type="url" value={profileUrl} onChange={(e) => setProfileUrl(e.target.value)} placeholder={PROFILE_PLACEHOLDER[platform]} />
-          </Field>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+          <div className="sm:col-span-2">
+            <Field label="URL profil" htmlFor="sl">
+              <Input id="sl" type="url" value={profileUrl} onChange={(e) => setProfileUrl(e.target.value)} placeholder={PROFILE_PLACEHOLDER[platform]} />
+            </Field>
+          </div>
+          <div className="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => setAdding(false)} disabled={pending}>
               Batal
             </Button>

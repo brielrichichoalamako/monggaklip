@@ -11,6 +11,7 @@ import {
   type CampaignStatus,
   type CutoffMode,
   type Platform,
+  type SettlementMode,
 } from "@/lib/constants";
 import type { CampaignInput } from "@/lib/validations/campaign";
 
@@ -33,10 +34,13 @@ export type CampaignView = {
   budgetRatio: number;
   minViewsThreshold: number;
   maxEarnPerVideo: number | null;
+  /** Batas views yang dibayar per video. null = tanpa batas. */
+  maxViewsPerVideo: number | null;
   cutoffMode: CutoffMode;
   cutoffDays: number | null;
   endDate: Date | null;
   status: CampaignStatus;
+  settlementMode: SettlementMode;
   createdAt: Date;
   updatedAt: Date;
   rates: CampaignRateView[];
@@ -66,10 +70,12 @@ export function toCampaignView(c: CampaignWithRates): CampaignView {
     budgetRatio: total > 0 ? Math.min(1, used / total) : 1,
     minViewsThreshold: c.minViewsThreshold,
     maxEarnPerVideo: c.maxEarnPerVideo === null ? null : Number(c.maxEarnPerVideo),
+    maxViewsPerVideo: c.maxViewsPerVideo,
     cutoffMode: c.cutoffMode === "TIME_LIMIT" ? "TIME_LIMIT" : "BUDGET_EXHAUSTED",
     cutoffDays: c.cutoffDays,
     endDate: c.endDate,
     status: asStatus(c.status),
+    settlementMode: c.settlementMode === "MONTHLY" ? "MONTHLY" : "PER_VIDEO",
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
     rates,
@@ -107,10 +113,21 @@ function baseData(input: CampaignInput) {
     totalBudget: input.totalBudget,
     minViewsThreshold: input.minViewsThreshold,
     maxEarnPerVideo: input.maxEarnPerVideo ?? null,
+    maxViewsPerVideo: input.maxViewsPerVideo ?? null,
     cutoffMode: input.cutoffMode,
     cutoffDays: input.cutoffMode === "TIME_LIMIT" ? (input.cutoffDays ?? null) : null,
     endDate: input.endDate ?? null,
+    settlementMode: input.settlementMode,
   };
+}
+
+/** Cara pembayaran terkunci setelah kampanye punya pendapatan tercatat, supaya catatan keuangannya tidak tercampur. */
+export async function hasRecordedEarnings(campaignId: string, tx: Prisma.TransactionClient = prisma): Promise<boolean> {
+  const found = await tx.viewSnapshot.findFirst({
+    where: { calculatedEarnings: { gt: 0 }, submission: { campaignId } },
+    select: { id: true },
+  });
+  return Boolean(found);
 }
 
 export async function createCampaign(input: CampaignInput): Promise<CampaignView> {
@@ -141,6 +158,9 @@ export async function updateCampaign(id: string, input: CampaignInput): Promise<
     if (!current) throw new ServiceError("Kampanye tidak ditemukan", 404);
     if (input.totalBudget < Number(current.usedBudget)) {
       throw new ServiceError("Total budget tidak boleh lebih kecil dari budget yang sudah terpakai");
+    }
+    if (data.settlementMode !== current.settlementMode && (await hasRecordedEarnings(id, tx))) {
+      throw new ServiceError("Cara pembayaran tidak bisa diubah karena sudah ada pendapatan tercatat");
     }
 
     await tx.campaign.update({ where: { id }, data });

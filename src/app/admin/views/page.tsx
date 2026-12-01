@@ -10,7 +10,8 @@ import { SearchBox } from "@/components/ui/search-box";
 import { Pagination } from "@/components/ui/query-links";
 import { PlatformIcon } from "@/components/ui/brand";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
-import { ManualViewsButton } from "@/components/admin/SubmissionActions";
+import { ManualViewsCell } from "@/components/admin/ManualViewsCell";
+import { manualViewsReasonFor } from "@/services/viewSource";
 import { SyncViewsButton } from "@/components/admin/SyncViewsButton";
 import { ReadingsQueue, type ReadingRowData } from "@/components/admin/ReadingsQueue";
 import { ScrapeLogList } from "@/components/admin/ScrapeLogList";
@@ -20,10 +21,10 @@ import { formatIDR, formatInt } from "@/lib/finance";
 import { formatDateTime, formatRelative, shortUrl } from "@/lib/format";
 import { parsePage, searchQuery, type SearchParams } from "@/lib/pagination";
 import { effectiveSyncMode, getEffectiveQuotaUsed } from "@/lib/scrapePolicy";
-import { PLATFORM_LABELS, PLATFORMS, SCRAPER_SOURCE_LABELS, VIEW_SYNC_MODE_LABELS } from "@/lib/constants";
+import { PLATFORM_LABELS, PLATFORMS, TERMS, VIEW_SYNC_MODE_LABELS } from "@/lib/constants";
 import { getPlatformConfig } from "@/services/platformConfig";
 import { isPlatformScrapable } from "@/services/scraper";
-import { listRecentSnapshots, listSubmissionsAdmin } from "@/services/submissions";
+import { listRecentSnapshots, listSubmissionsAdmin, pendingReadingsFor } from "@/services/submissions";
 import { listPendingReadings, pendingReadingStats } from "@/services/viewReadings";
 import { recentScrapeLogs } from "@/services/scrapeLogs";
 import { parseFlags } from "@/lib/viewReview";
@@ -38,12 +39,18 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
     listRecentSnapshots(10),
     recentScrapeLogs(10),
     prisma.clipSubmission.count({ where: { status: "APPROVED" } }),
-    listPendingReadings(),
+    listPendingReadings(parsePage(searchParams, "queue")),
     pendingReadingStats(),
   ]);
 
+  // Satu sumber kebenaran: angka yang sudah terbaca tetapi belum dicatat ikut tampil di tabel video yang dipantau.
+  const [waitingReadings, manualReasons] = await Promise.all([
+    pendingReadingsFor(data.items.map((i) => i.id)),
+    manualViewsReasonFor(data.items),
+  ]);
+
   const now = new Date();
-  const queue: ReadingRowData[] = pendingRows.map((r) => ({
+  const queue: ReadingRowData[] = pendingRows.items.map((r) => ({
     id: r.id,
     platform: r.submission.platform as ReadingRowData["platform"],
     videoUrl: r.submission.videoUrl,
@@ -61,6 +68,7 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
     recommendation: r.recommendation === "APPROVE" ? "APPROVE" : "CHECK",
     scrapedLabel: formatRelative(r.createdAt, now),
     held: r.status === "HELD",
+    monthly: r.submission.campaign.settlementMode === "MONTHLY",
   }));
 
   const scrapable = Object.fromEntries(
@@ -81,23 +89,24 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
     <>
       <PageHeader
         title="Verifikasi views"
-        description="Views hasil scraper tidak langsung masuk ke saldo clipper. Admin memeriksa dan menyetujui dulu, atau mengisi views manual."
+        description="Pengecekan views yang wajar langsung dicatat. Hanya yang janggal (lonjakan, pendapatan besar, dan sejenisnya) muncul di sini untuk Anda tinjau."
         actions={<SyncViewsButton />}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <KpiCard
-          label="Kuota scraper hari ini"
+          label={TERMS.autoCheckQuota}
           value={`${formatInt(quotaUsed)} / ${formatInt(quotaLimit)}`}
           icon={<Gauge className="h-4 w-4" />}
+          href="/admin/settings#penyedia"
           footer={<Progress value={quotaLimit > 0 ? quotaUsed / quotaLimit : 1} />}
         />
-        <KpiCard label="Mode sinkronisasi" value={<span className="text-xl">{VIEW_SYNC_MODE_LABELS[cfg.viewSyncMode]}</span>} hint={`Interval ${cfg.row.scrapeIntervalHours} jam per video`} icon={<Timer className="h-4 w-4" />} tone="violet" href="/admin/settings" />
+        <KpiCard label="Jadwal pengecekan" value={<span className="text-xl">{VIEW_SYNC_MODE_LABELS[cfg.viewSyncMode]}</span>} hint={`Tiap video dicek setiap ${cfg.row.scrapeIntervalHours} jam`} icon={<Timer className="h-4 w-4" />} tone="violet" href="/admin/settings" />
         <KpiCard label="Video dipantau" value={formatInt(tracked)} hint="Setoran disetujui di kampanye aktif" icon={<Activity className="h-4 w-4" />} tone="emerald" />
         <KpiCard
-          label="Scrape terakhir"
+          label="Pengecekan terakhir"
           value={<span className="text-xl">{lastLog ? lastLog.relative : "Belum pernah"}</span>}
-          hint={lastLog ? (lastLog.success ? "Berhasil" : "Gagal") : "Jalankan sync atau atur cron"}
+          hint={lastLog ? (lastLog.success ? "Berhasil" : "Gagal") : "Klik Cek views sekarang untuk memulai"}
           icon={<RadioTower className="h-4 w-4" />}
           tone={lastLog && !lastLog.success ? "red" : "slate"}
         />
@@ -105,24 +114,32 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
 
       <Card className="mt-6">
         <CardHeader
-          title="Menunggu persetujuan"
+          title="Perlu ditinjau"
           description={
             pendingStats.count > 0
               ? `${formatInt(pendingStats.count)} video · ${formatIDR(pendingStats.earnings)} belum masuk ke saldo clipper. Periksa lalu ceklis untuk menyetujui.${pendingStats.held > 0 ? ` ${formatInt(pendingStats.held)} ditahan.` : ""}`
               : pendingStats.held > 0
                 ? `Tidak ada yang menunggu. ${formatInt(pendingStats.held)} video ditahan dan belum dibaca ulang.`
-                : "Hasil scraper yang perlu kamu setujui sebelum saldo clipper bertambah."
+                : "Hasil pengecekan views yang perlu disetujui sebelum menjadi pendapatan clipper."
           }
         />
         {queue.length === 0 ? (
-          <EmptyState title="Tidak ada yang menunggu" description="Hasil sync berikutnya yang menambah pendapatan akan muncul di sini." className="py-8" />
+          <EmptyState title="Tidak ada yang perlu ditinjau" description="Pengecekan yang wajar sudah dicatat otomatis. Yang janggal akan muncul di sini." className="py-8" />
         ) : (
           <ReadingsQueue rows={queue} />
         )}
+        <Pagination
+          basePath="/admin/views"
+          params={searchParams}
+          param="queue"
+          page={pendingRows.page}
+          pageCount={pendingRows.pageCount}
+          total={pendingRows.total}
+        />
       </Card>
 
       <Card className="mt-6">
-        <CardHeader title="Status scraper per platform" description="Satu token Apify dipakai TikTok dan Instagram. YouTube memakai kunci Google terpisah, diisi di Pengaturan." />
+        <CardHeader title={`${TERMS.autoCheck} per platform`} description="Semua platform memakai satu kunci yang diisi di Pengaturan." />
         <div className="grid divide-y divide-slate-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           {PLATFORMS.map((p) => {
             const enabled = cfg.overrides[p]?.enabled !== false;
@@ -135,7 +152,6 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
                 </span>
                 <div className="min-w-0">
                   <p className="font-medium text-slate-900">{PLATFORM_LABELS[p]}</p>
-                  <p className="text-tremor-label text-slate-500">{SCRAPER_SOURCE_LABELS[p]}</p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {!enabled ? (
                       <Badge color="slate">Nonaktif</Badge>
@@ -151,11 +167,7 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
                     <Badge color="slate">{VIEW_SYNC_MODE_LABELS[mode]}</Badge>
                   </div>
                   {!configured && enabled ? (
-                    <p className="mt-1.5 text-tremor-label text-slate-500">
-                      {p === "YOUTUBE"
-                        ? "Isi YouTube Data API di Pengaturan. Sambungan Apify tidak mengisi kolom ini."
-                        : "Isi token Apify di Pengaturan agar views terambil otomatis."}
-                    </p>
+                    <p className="mt-1.5 text-tremor-label text-slate-500">Isi kunci pengecekan views di Pengaturan agar views terambil otomatis.</p>
                   ) : null}
                 </div>
               </div>
@@ -205,12 +217,19 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
                     <p className="text-slate-900">{s.clipper.name}</p>
                     <p className="text-tremor-label text-slate-500">@{s.socialAccount.username}</p>
                   </Td>
-                  <Td label="Views" className="tabular text-right font-medium text-slate-900">{formatInt(s.currentViews)}</Td>
+                  <Td label="Views" className="tabular text-right font-medium text-slate-900">
+                    {formatInt(s.currentViews)}
+                    {waitingReadings.get(s.id) ? (
+                      <p className="text-tremor-label font-normal text-amber-700">
+                        {formatInt(waitingReadings.get(s.id)!.latestViews)} menunggu ditinjau
+                      </p>
+                    ) : null}
+                  </Td>
                   <Td label="Terbayar" className="tabular text-right text-slate-500">{formatInt(s.paidViews)}</Td>
                   <Td label="Pendapatan" className="tabular text-right font-medium text-slate-900">{formatIDR(Number(s.totalEarned))}</Td>
                   <Td label="Diperbarui" className="whitespace-nowrap text-slate-500">{s.lastScrapedAt ? formatRelative(s.lastScrapedAt) : "Belum pernah"}</Td>
                   <Td className="text-right">
-                    <ManualViewsButton submissionId={s.id} currentViews={s.currentViews} />
+                    <ManualViewsCell submissionId={s.id} currentViews={s.currentViews} reason={manualReasons.get(s.id)} />
                   </Td>
                 </Tr>
               ))}
@@ -222,9 +241,9 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <Card>
-          <CardHeader title="Riwayat pencatatan views" description="10 snapshot terakhir" />
+          <CardHeader title="Riwayat pencatatan views" description="10 pencatatan terakhir" />
           {snapshots.length === 0 ? (
-            <EmptyState title="Belum ada snapshot" className="py-8" />
+            <EmptyState title="Belum ada pencatatan" className="py-8" />
           ) : (
             <ul className="divide-y divide-slate-100">
               {snapshots.map((s) => (
@@ -239,8 +258,29 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="tabular text-tremor-default font-medium text-emerald-700">+{formatIDR(Number(s.calculatedEarnings))}</p>
-                    <Badge color={s.source === "ADMIN_MANUAL" ? "amber" : "blue"}>{s.source === "ADMIN_MANUAL" ? "Manual" : "Otomatis"}</Badge>
+                    <p
+                      className={`tabular text-tremor-default font-medium ${
+                        s.settlementStatus === "VOIDED"
+                          ? "text-slate-400 line-through"
+                          : s.settlementStatus === "UNSETTLED"
+                            ? "text-violet-700"
+                            : "text-emerald-700"
+                      }`}
+                      title={
+                        s.settlementStatus === "VOIDED"
+                          ? (s.voidReason ?? "Dihanguskan sebelum tutup buku")
+                          : s.settlementStatus === "UNSETTLED"
+                            ? TERMS.accrued
+                            : undefined
+                      }
+                    >
+                      +{formatIDR(Number(s.calculatedEarnings))}
+                    </p>
+                    {s.settlementStatus === "VOIDED" ? (
+                      <Badge color="red">Dihanguskan</Badge>
+                    ) : (
+                      <Badge color={s.source === "ADMIN_MANUAL" ? "amber" : "blue"}>{s.source === "ADMIN_MANUAL" ? "Manual" : "Otomatis"}</Badge>
+                    )}
                   </div>
                 </li>
               ))}
@@ -250,16 +290,16 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
 
         <Card>
           <CardHeader
-            title="Log scraper"
-            description="10 panggilan API terakhir"
+            title={TERMS.autoCheckLog}
+            description="10 pengecekan terakhir"
             action={
               <Link href="/admin/views/logs" className="text-tremor-label font-medium text-blue-600 hover:text-blue-700">
-                Lihat semua log
+                Lihat semua
               </Link>
             }
           />
           {logs.length === 0 ? (
-            <EmptyState title="Belum ada log" description="Log muncul setelah sync otomatis berjalan." className="py-8" />
+            <EmptyState title="Belum ada riwayat" description="Riwayat muncul setelah pengecekan otomatis berjalan." className="py-8" />
           ) : (
             <ScrapeLogList logs={logs} />
           )}

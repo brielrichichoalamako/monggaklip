@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowUpRight, Clapperboard, Clock, Eye } from "lucide-react";
 import { PlatformIcon } from "@/components/ui/brand";
 import { Progress } from "@/components/ui/progress";
+import { StatusBadge } from "@/components/ui/badge";
 import { formatIDR, formatInt } from "@/lib/finance";
 import { formatDate } from "@/lib/format";
 import { PLATFORM_LABELS } from "@/lib/constants";
@@ -49,6 +50,9 @@ export function CampaignCard({ campaign, href }: { campaign: CampaignView; href:
         <p className="mt-1 text-tremor-label text-slate-500">
           Hingga <span className="tabular font-semibold text-slate-900">{formatIDR(topCpm)}</span> per 1.000 views
         </p>
+        <div className="mt-2">
+          <StatusBadge kind="settlementMode" value={campaign.settlementMode} />
+        </div>
 
         <div className="mt-4 flex flex-wrap gap-1.5">
           {enabled.map((r) => (

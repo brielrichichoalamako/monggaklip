@@ -6,6 +6,7 @@ import { decideScrape, getEffectiveQuotaUsed, type PolicyConfig } from "@/lib/sc
 import { getPlatformConfig } from "@/services/platformConfig";
 import { getScraperAdapter, isPlatformScrapable, ScraperError } from "@/services/scraper";
 import { recordScrapedReading } from "@/services/viewReadings";
+import { applyViewUpdate } from "@/services/viewUpdate";
 
 /**
  * Mesin sinkronisasi views. Memanggil scraper lalu menyerahkan hasilnya ke antrean persetujuan
@@ -19,7 +20,10 @@ export type SyncSummary = {
   finishedAt: string;
   attempted: number;
   scraped: number;
-  /** Hasil scraper yang masuk antrean persetujuan admin. */
+  /** Hasil scraper yang wajar dan langsung dicatat. */
+  applied: number;
+  appliedEarnings: number;
+  /** Hasil scraper yang janggal dan menunggu tinjauan admin. */
   queued: number;
   queuedEarnings: number;
   cutoffMarked: number;
@@ -69,6 +73,8 @@ export async function runViewSync(options: {
     finishedAt: now.toISOString(),
     attempted: 0,
     scraped: 0,
+    applied: 0,
+    appliedEarnings: 0,
     queued: 0,
     queuedEarnings: 0,
     cutoffMarked: 0,
@@ -200,6 +206,10 @@ export async function runViewSync(options: {
           summary.queued += 1;
           summary.queuedEarnings += outcome.earnings;
           note = `QUEUED: ${reading.views} views, menunggu persetujuan admin (perkiraan ${formatIDR(outcome.earnings)})`;
+        } else if (outcome.kind === "APPLIED") {
+          summary.applied += 1;
+          summary.appliedEarnings += outcome.earnings ?? 0;
+          note = `APPLIED: ${reading.views} views, langsung dicatat${outcome.earnings ? ` (+${formatIDR(outcome.earnings)})` : ""}`;
         } else if (outcome.kind === "UNCHANGED") {
           note = `UNCHANGED: ${outcome.note ?? "Views belum berubah dari catatan terakhir"}`;
         }
@@ -324,6 +334,59 @@ export async function checkSubmissionOnSubmit(submissionId: string): Promise<Sub
   }
 }
 
+/** Cek saat disetor yang masih segar dipakai langsung saat setoran disetujui, tanpa scrape ulang. */
+const FRESH_PREVIEW_MS = 30 * 60 * 1000;
+
+export type ApproveSettleResult = { applied: boolean; views: number; earnings: number };
+
+/**
+ * Dipanggil setelah admin menyetujui setoran: satu keputusan, satu langkah. Views yang terbaca saat disetor
+ * (yang tampil di halaman Review setoran) langsung dicatat, jadi admin tidak perlu memverifikasi ulang di
+ * Verifikasi views. Jika cek saat disetor belum ada atau sudah lama, views diambil ulang di latar belakang.
+ * Tidak pernah melempar error: kegagalan dicatat dan cron mengambil alih.
+ */
+export async function settleViewsOnApprove(submissionId: string): Promise<ApproveSettleResult> {
+  const none: ApproveSettleResult = { applied: false, views: 0, earnings: 0 };
+  try {
+    const sub = await prisma.clipSubmission.findUnique({
+      where: { id: submissionId },
+      select: { status: true, currentViews: true, previewViews: true, previewCheckedAt: true, platform: true },
+    });
+    if (!sub || sub.status !== "APPROVED") return none;
+
+    const preview = sub.previewViews ?? 0;
+    const fresh = sub.previewCheckedAt ? Date.now() - sub.previewCheckedAt.getTime() < FRESH_PREVIEW_MS : false;
+
+    let result = none;
+    if (preview > sub.currentViews) {
+      const res = await applyViewUpdate({
+        submissionId,
+        latestViews: preview,
+        source: "AUTO_SCRAPER",
+        observedAt: sub.previewCheckedAt ?? undefined,
+      });
+      result = { applied: true, views: preview, earnings: res.earnings };
+      await prisma.scrapeLog.create({
+        data: {
+          kind: "VIEW_SYNC",
+          platform: sub.platform,
+          targetId: submissionId,
+          success: true,
+          quotaCost: 0,
+          errorMessage: `APPLIED: ${preview} views saat disetor, dicatat bersamaan dengan persetujuan${res.earnings > 0 ? ` (+${formatIDR(res.earnings)})` : ""}`,
+        },
+      });
+    }
+
+    if (!fresh) void scrapeOnApprove(submissionId);
+    return result;
+  } catch (err) {
+    console.error("[approve-settle] gagal", err);
+    void scrapeOnApprove(submissionId);
+    return none;
+  }
+}
+
 export type ApproveScrapeResult =
   | { scraped: true; outcome: "APPLIED" | "QUEUED" | "UNCHANGED"; views: number }
   | { scraped: false; reason: string };
@@ -413,7 +476,7 @@ export async function scrapeOnApprove(submissionId: string): Promise<ApproveScra
 
       const note =
         outcome.kind === "QUEUED"
-          ? `APPROVE_CHECK: ${reading.views} views, menunggu verifikasi (perkiraan ${formatIDR(outcome.earnings)})`
+          ? `APPROVE_CHECK: ${reading.views} views, perlu ditinjau di Verifikasi views (perkiraan ${formatIDR(outcome.earnings)})`
           : outcome.kind === "UNCHANGED"
             ? `APPROVE_CHECK: ${outcome.note ?? "views belum berubah dari catatan terakhir"}`
             : `APPROVE_CHECK: ${reading.views} views, dicatat`;

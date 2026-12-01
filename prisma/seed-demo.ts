@@ -10,6 +10,11 @@ const prisma = new PrismaClient();
 const DAY = 24 * 60 * 60 * 1000;
 const DEMO_PASSWORD = "Demo12345!";
 
+/** "YYYY-MM" menurut WIB (UTC+7), sama dengan periodKeyOf di src/lib/period.ts. */
+function periodKeyOf(date: Date) {
+  return new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 7);
+}
+
 function daysAgo(d: number, hour = 10) {
   const t = new Date(Date.now() - d * DAY);
   t.setHours(hour, 0, 0, 0);
@@ -140,7 +145,7 @@ async function main() {
       const cap = p.campaign.maxEarnPerVideo ? Number(p.campaign.maxEarnPerVideo) - earned : Infinity;
       const amount = Math.max(0, Math.min(cap, Math.round((payable / 1000) * cpm * 100) / 100));
       const snap = await prisma.viewSnapshot.create({
-        data: { submissionId: sub.id, recordedViews: recorded, deltaViews: recorded - previous, calculatedEarnings: amount, cpmApplied: cpm, source: i % 3 === 2 ? "ADMIN_MANUAL" : "AUTO_SCRAPER", createdAt: at },
+        data: { submissionId: sub.id, recordedViews: recorded, deltaViews: recorded - previous, calculatedEarnings: amount, cpmApplied: cpm, source: i % 3 === 2 ? "ADMIN_MANUAL" : "AUTO_SCRAPER", createdAt: at, observedAt: at, periodKey: periodKeyOf(at) },
       });
       if (amount > 0) {
         await prisma.walletLedger.create({

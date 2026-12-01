@@ -1,11 +1,13 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { BUDGET_AUTO_PAUSE_RATIO, type Platform, type SnapshotSource } from "@/lib/constants";
+import { BUDGET_AUTO_PAUSE_RATIO, type Platform, type SnapshotSettlementStatus, type SnapshotSource } from "@/lib/constants";
 import { computeViewEarnings, roundMoney, shouldPauseForBudget } from "@/lib/finance";
+import { periodKeyOf, shiftPeriodKey } from "@/lib/period";
 
 /**
- * Satu-satunya tempat yang mengubah saldo, ledger, dan budget sebagai hasil views.
+ * Satu-satunya tempat yang mengubah saldo, ledger, dan budget sebagai hasil views. Untuk kampanye bulanan,
+ * budget tetap terpotong di sini, tetapi saldo baru bertambah saat tutup buku (services/settlements.ts).
  * Views dari scraper tidak memanggil ini langsung: mereka antre di ViewReading sampai
  * admin menyetujui (lihat services/viewReadings.ts). Input manual admin memanggilnya langsung.
  */
@@ -15,6 +17,8 @@ export type ViewUpdateInput = {
   latestViews: number;
   source: SnapshotSource;
   now?: Date;
+  /** Saat views dibaca. Default `now`. Menentukan periode bulanan selama periodenya belum ditutup. */
+  observedAt?: Date;
 };
 
 export type ViewUpdateResult = {
@@ -24,7 +28,39 @@ export type ViewUpdateResult = {
   earnings: number;
   budgetPauseTriggered: boolean;
   budgetPauseRatio: number;
+  settlementStatus: SnapshotSettlementStatus;
+  periodKey: string;
 };
+
+async function getCutoffDayTx(tx: Prisma.TransactionClient): Promise<number | null> {
+  const cfg = await tx.platformConfig.findUnique({ where: { id: "default" }, select: { cutoffDayOfMonth: true } });
+  return cfg ? cfg.cutoffDayOfMonth : 20;
+}
+
+/**
+ * Periode untuk pendapatan bulanan. Baris SettlementPeriod dikunci bersama (shared lock) supaya tutup buku
+ * menunggu transaksi ini selesai. Jika periode saat views dibaca sudah ditutup, pendapatan masuk ke periode aktif berikutnya.
+ */
+async function resolveMonthlyPeriod(
+  tx: Prisma.TransactionClient,
+  observedAt: Date,
+  now: Date,
+  cutoffDay: number | null,
+): Promise<string> {
+  const observedKey = periodKeyOf(observedAt, cutoffDay);
+  const rows = await tx.$queryRaw<{ status: string }[]>`
+    SELECT status FROM SettlementPeriod WHERE periodKey = ${observedKey} LOCK IN SHARE MODE`;
+  if (!rows[0] || rows[0].status === "OPEN") return observedKey;
+
+  let candidate = periodKeyOf(now, cutoffDay);
+  for (let i = 0; i < 6; i++) {
+    const nextRows = await tx.$queryRaw<{ status: string }[]>`
+      SELECT status FROM SettlementPeriod WHERE periodKey = ${candidate} LOCK IN SHARE MODE`;
+    if (!nextRows[0] || nextRows[0].status === "OPEN") return candidate;
+    candidate = shiftPeriodKey(candidate, 1);
+  }
+  return candidate;
+}
 
 /**
  * Terapkan satu pembacaan views ke submission di dalam transaksi `tx`. Snapshot, ledger, submission,
@@ -72,10 +108,17 @@ export async function applyViewUpdateTx(tx: Prisma.TransactionClient, input: Vie
     cpmRate: cpm,
     minViewsThreshold: campaign.minViewsThreshold,
     maxEarnPerVideo: campaign.maxEarnPerVideo === null ? null : Number(campaign.maxEarnPerVideo),
+    maxViewsPerVideo: campaign.maxViewsPerVideo,
     campaignTotalBudget: Number(campaign.totalBudget),
     campaignUsedBudget: Number(campaign.usedBudget),
     campaignActive,
   });
+
+  const observedAt = input.observedAt && input.observedAt.getTime() < now.getTime() ? input.observedAt : now;
+  const monthly = campaign.settlementMode === "MONTHLY" && capped > 0;
+  const cutoffDay = await getCutoffDayTx(tx);
+  const periodKey = monthly ? await resolveMonthlyPeriod(tx, observedAt, now, cutoffDay) : periodKeyOf(observedAt, cutoffDay);
+  const settlementStatus: SnapshotSettlementStatus = monthly ? "UNSETTLED" : "INSTANT";
 
   await tx.viewSnapshot.create({
     data: {
@@ -85,10 +128,14 @@ export async function applyViewUpdateTx(tx: Prisma.TransactionClient, input: Vie
       calculatedEarnings: capped,
       cpmApplied: cpm,
       source: input.source,
+      observedAt,
+      periodKey,
+      settlementStatus,
     },
   });
 
-  if (capped > 0) {
+  // Kampanye bulanan: saldo baru bertambah saat tutup buku (services/settlements.ts).
+  if (capped > 0 && !monthly) {
     await tx.walletLedger.create({
       data: {
         userId: submission.clipperId,
@@ -134,6 +181,8 @@ export async function applyViewUpdateTx(tx: Prisma.TransactionClient, input: Vie
     earnings: capped,
     budgetPauseTriggered,
     budgetPauseRatio: BUDGET_AUTO_PAUSE_RATIO,
+    settlementStatus,
+    periodKey,
   };
 }
 

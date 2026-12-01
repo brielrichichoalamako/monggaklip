@@ -19,7 +19,7 @@ export default async function NewCampaignPage() {
           </Link>
         }
         title="Kampanye baru"
-        description="Isi video sumber, budget, dan tarif CPM. Kampanye langsung aktif setelah dibuat."
+        description="Isi video sumber, budget, cara pembayaran, dan tarif per 1.000 views. Kampanye langsung aktif setelah dibuat."
       />
       <Card>
         <CardBody className="p-4 sm:p-6">

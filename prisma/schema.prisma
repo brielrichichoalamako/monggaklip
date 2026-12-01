@@ -34,6 +34,7 @@ model User {
   submissions    ClipSubmission[]    @relation("ClipperSubmissions")
   ledger         WalletLedger[]
   payouts        PayoutRequest[]
+  settlements    MonthlySettlement[]
   verifications  VerificationToken[]
   resetTokens    PasswordResetToken[]
 
@@ -104,6 +105,12 @@ model PlatformConfig {
   scrapeIntervalHours Int      @default(12)
   quotaUsedToday      Int      @default(0)
   quotaResetAt        DateTime?
+  /// Tanggal tutup buku bulanan (1-28, pukul 23:59 WIB). Null = akhir bulan kalender.
+  cutoffDayOfMonth    Int?     @default(20)
+  /// Tanggal target transfer kolektif (1-28). Hanya estimasi jadwal untuk admin dan clipper.
+  payoutDayOfMonth    Int      @default(25)
+  /// Izinkan cron menjalankan tutup buku + auto-payout secara otomatis setelah melewati tanggal cutoff.
+  autoCutoffEnabled   Boolean  @default(true)
   /// JSON terenkripsi: kunci API yang diisi dari dashboard. Menimpa .env bila ada.
   integrationSecrets  String?  @db.Text
   updatedAt           DateTime @updatedAt
@@ -134,15 +141,20 @@ model Campaign {
   usedBudget        Decimal   @default(0) @db.Decimal(18, 2)
   minViewsThreshold Int
   maxEarnPerVideo   Decimal?  @db.Decimal(18, 2)
+  /// Batas views yang dibayar per video. Views di atas batas tetap tercatat, tetapi tidak dibayar. Kosong = tanpa batas.
+  maxViewsPerVideo  Int?
   cutoffMode        String    // BUDGET_EXHAUSTED | TIME_LIMIT
   cutoffDays        Int?
   endDate           DateTime?
   status            String    @default("ACTIVE") // ACTIVE | PAUSED_BUDGET | PAUSED_MANUAL | COMPLETED
+  /// Cara pembayaran: PER_VIDEO (langsung ke saldo) | MONTHLY (masuk saldo saat tutup buku). Terkunci setelah ada pendapatan.
+  settlementMode    String    @default("PER_VIDEO")
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  platformRates CampaignPlatformRate[]
-  submissions   ClipSubmission[]
+  platformRates   CampaignPlatformRate[]
+  submissions     ClipSubmission[]
+  settlementItems MonthlySettlementItem[]
 
   @@index([status])
 }
@@ -197,10 +209,68 @@ model ViewSnapshot {
   calculatedEarnings Decimal        @db.Decimal(18, 2)
   cpmApplied         Decimal        @db.Decimal(18, 2)
   source             String         // AUTO_SCRAPER | ADMIN_MANUAL
+  /// Saat views dibaca (bisa lebih awal dari createdAt jika admin menyetujui belakangan). Dipakai grafik.
+  observedAt         DateTime       @default(now())
+  /// Periode tutup buku "YYYY-MM" (WIB).
+  periodKey          String         @db.VarChar(7)
+  settlementStatus   String         @default("INSTANT") // INSTANT | UNSETTLED | SETTLED | VOIDED
+  settlementId       String?
+  voidedAt           DateTime?
+  voidReason         String?        @db.Text
   createdAt          DateTime       @default(now())
   submission         ClipSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  settlement         MonthlySettlement? @relation(fields: [settlementId], references: [id])
 
   @@index([submissionId, createdAt])
+  @@index([periodKey, settlementStatus])
+  @@index([observedAt])
+  @@index([settlementId])
+}
+
+// Satu baris per bulan. Status CLOSING/CLOSED mengunci periode: pendapatan baru masuk ke bulan berjalan.
+model SettlementPeriod {
+  periodKey          String    @id @db.VarChar(7)
+  status             String    @default("OPEN") // OPEN | CLOSING | CLOSED
+  cutoffAt           DateTime?
+  payoutScheduledFor DateTime?
+  closedAt           DateTime?
+  closedById         String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+// Rekap bulanan per clipper hasil tutup buku. Uangnya masuk saldo lewat WalletLedger MONTHLY_CREDIT.
+model MonthlySettlement {
+  id              String   @id @default(cuid())
+  periodKey       String   @db.VarChar(7)
+  clipperId       String
+  campaignCount   Int
+  submissionCount Int
+  totalViews      Int
+  totalAmount     Decimal  @db.Decimal(18, 2)
+  ledgerId        String?
+  createdAt       DateTime @default(now())
+  clipper         User     @relation(fields: [clipperId], references: [id])
+  items           MonthlySettlementItem[]
+  snapshots       ViewSnapshot[]
+  payout          PayoutRequest?
+
+  @@unique([periodKey, clipperId])
+  @@index([clipperId, periodKey])
+}
+
+model MonthlySettlementItem {
+  id              String            @id @default(cuid())
+  settlementId    String
+  campaignId      String
+  submissionCount Int
+  views           Int
+  amount          Decimal           @db.Decimal(18, 2)
+  settlement      MonthlySettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  campaign        Campaign          @relation(fields: [campaignId], references: [id])
+
+  @@unique([settlementId, campaignId])
+  @@index([campaignId])
 }
 
 // Hasil scraper yang menunggu persetujuan admin. Saldo clipper, ledger, dan budget kampanye
@@ -232,7 +302,7 @@ model ViewReading {
 model WalletLedger {
   id          String   @id @default(cuid())
   userId      String
-  type        String   // EARNING_CREDIT | WITHDRAW_DEBIT | WITHDRAW_REFUND
+  type        String   // EARNING_CREDIT | MONTHLY_CREDIT | WITHDRAW_DEBIT | WITHDRAW_REFUND
   amount      Decimal  @db.Decimal(18, 2) // positif = kredit, negatif = debit
   referenceId String
   description String
@@ -244,20 +314,25 @@ model WalletLedger {
 }
 
 model PayoutRequest {
-  id                String    @id @default(cuid())
+  id                String             @id @default(cuid())
   userId            String
-  amountRequested   Decimal   @db.Decimal(18, 2)
-  adminFee          Decimal   @db.Decimal(18, 2)
-  netTransferAmount Decimal   @db.Decimal(18, 2)
-  bankSnapshot      String    @db.Text
-  status            String    @default("PENDING") // PENDING | APPROVED_PAID | REJECTED
-  receiptObjectKey  String?   // path relatif terhadap MEDIA_ROOT, tidak pernah URL publik
-  adminNotes        String?   @db.Text
+  periodKey         String?            @db.VarChar(7)
+  settlementId      String?            @unique
+  source            String             @default("AUTO_CUTOFF") // AUTO_CUTOFF | MANUAL_LEGACY
+  amountRequested   Decimal            @db.Decimal(18, 2)
+  adminFee          Decimal            @db.Decimal(18, 2)
+  netTransferAmount Decimal            @db.Decimal(18, 2)
+  bankSnapshot      String             @db.Text
+  status            String             @default("PENDING") // PENDING | APPROVED_PAID | REJECTED
+  receiptObjectKey  String?            // path relatif terhadap MEDIA_ROOT, tidak pernah URL publik
+  adminNotes        String?            @db.Text
   processedAt       DateTime?
-  createdAt         DateTime  @default(now())
-  user              User      @relation(fields: [userId], references: [id])
+  createdAt         DateTime           @default(now())
+  user              User               @relation(fields: [userId], references: [id])
+  settlement        MonthlySettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
+  @@index([periodKey, status])
   @@index([userId])
 }
 

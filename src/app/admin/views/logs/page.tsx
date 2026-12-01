@@ -10,11 +10,11 @@ import { ScrapeLogList } from "@/components/admin/ScrapeLogList";
 import { requireRole } from "@/lib/auth/session";
 import { formatInt } from "@/lib/finance";
 import { parsePage, searchQuery, type SearchParams } from "@/lib/pagination";
-import { PLATFORMS, type Platform } from "@/lib/constants";
+import { PLATFORMS, TERMS, type Platform } from "@/lib/constants";
 import { LOG_CODES } from "@/lib/scrapeLogInfo";
 import { countScrapeLogsByResult, listScrapeLogs, LOG_RANGES, type LogFilters as Filters, type LogRange } from "@/services/scrapeLogs";
 
-export const metadata = { title: "Log scraper" };
+export const metadata = { title: "Riwayat pengecekan views" };
 
 function pick(searchParams: SearchParams, key: string): string | undefined {
   const v = searchParams[key];
@@ -43,8 +43,8 @@ export default async function ScrapeLogsPage({ searchParams }: { searchParams: S
   return (
     <>
       <PageHeader
-        title="Log scraper"
-        description="Riwayat semua panggilan scraper beserta penyebab dan saran perbaikannya. Klik Detail pada baris untuk melihat rekomendasi."
+        title={TERMS.autoCheckLog}
+        description="Semua pengecekan views otomatis beserta penyebab dan saran perbaikan jika gagal. Klik Detail pada baris untuk melihat rekomendasi."
         actions={
           <Link href="/admin/views" className="inline-flex items-center gap-1.5 text-tremor-default font-medium text-blue-600 hover:text-blue-700">
             <ArrowLeft className="h-4 w-4" aria-hidden /> Kembali ke Verifikasi views

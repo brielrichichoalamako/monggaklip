@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import type { BrandView } from "@/lib/siteContent/schema";
+import { BadgesProvider } from "@/components/shell/BadgesProvider";
+import { PanduanProvider } from "@/components/clipper/PanduanGuide";
 import { BottomNav, MobileNav, Sidebar, type ShellVariant } from "@/components/shell/Sidebar";
 
 export function AppShell({
@@ -16,10 +18,10 @@ export function AppShell({
   children: ReactNode;
 }) {
   const hasBottomNav = variant === "clipper";
-  return (
+  const shell = (
     <div className="app-canvas min-h-dvh">
-      <Sidebar variant={variant} user={user} badges={badges} brand={brand} />
-      <MobileNav variant={variant} user={user} badges={badges} brand={brand} />
+      <Sidebar variant={variant} user={user} brand={brand} />
+      <MobileNav variant={variant} user={user} brand={brand} />
       <div className="lg:pl-64">
         <main
           className={
@@ -31,7 +33,12 @@ export function AppShell({
           {children}
         </main>
       </div>
-      {hasBottomNav ? <BottomNav variant={variant} badges={badges} /> : null}
+      {hasBottomNav ? <BottomNav variant={variant} /> : null}
     </div>
+  );
+  return (
+    <BadgesProvider variant={variant} initial={badges}>
+      {variant === "clipper" ? <PanduanProvider>{shell}</PanduanProvider> : shell}
+    </BadgesProvider>
   );
 }

@@ -107,6 +107,9 @@ export async function updatePlatformSettings(input: PlatformSettingsInput) {
     data: {
       minWithdrawAmount: input.minWithdrawAmount,
       adminTransferFee: input.adminTransferFee,
+      cutoffDayOfMonth: input.cutoffDayOfMonth ?? null,
+      payoutDayOfMonth: input.payoutDayOfMonth,
+      autoCutoffEnabled: input.autoCutoffEnabled,
       viewSyncMode: input.viewSyncMode,
       verificationMode: input.verificationMode,
       dailyScrapeQuota: input.dailyScrapeQuota,
@@ -140,6 +143,9 @@ export async function getPlatformConfig(): Promise<PlatformConfigView> {
       verificationMode: DEFAULTS.verificationMode,
       dailyScrapeQuota: DEFAULTS.dailyScrapeQuota,
       scrapeIntervalHours: DEFAULTS.scrapeIntervalHours,
+      cutoffDayOfMonth: DEFAULTS.cutoffDayOfMonth,
+      payoutDayOfMonth: DEFAULTS.payoutDayOfMonth,
+      autoCutoffEnabled: DEFAULTS.autoCutoffEnabled,
     },
   });
 

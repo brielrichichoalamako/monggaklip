@@ -16,7 +16,7 @@ export const DEFAULT_LANDING_CONTENT: LandingContent = {
   },
   seo: {
     title: "Mongga Klip",
-    description: "Platform clipping dan kampanye CPM untuk creator Indonesia.",
+    description: "Platform clipping dengan bayaran per views untuk creator Indonesia.",
   },
   nav: {
     links: [

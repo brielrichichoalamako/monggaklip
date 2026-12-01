@@ -12,7 +12,16 @@ import { IMAGE_FORMAT_NOTE, IMAGE_SPECS } from "@/lib/siteContent/imageSpecs";
 import { PlatformIcon } from "@/components/ui/brand";
 import { sendJson } from "@/lib/client/api";
 import { formatIDR } from "@/lib/finance";
-import { PLATFORM_LABELS, PLATFORMS, type Platform } from "@/lib/constants";
+import { CalendarClock, Lock, Zap } from "lucide-react";
+import {
+  PLATFORM_LABELS,
+  PLATFORMS,
+  SETTLEMENT_MODE_HINTS,
+  SETTLEMENT_MODE_LABELS,
+  SETTLEMENT_MODES,
+  TERMS,
+  type Platform,
+} from "@/lib/constants";
 import { campaignSchema } from "@/lib/validations/campaign";
 import { cn } from "@/lib/utils";
 import type { CampaignFormInitial } from "@/components/admin/campaign-form-values";
@@ -56,8 +65,10 @@ export function CampaignForm({ initial }: { initial: CampaignFormInitial }) {
       totalBudget: num(v.totalBudget),
       minViewsThreshold: num(v.minViewsThreshold) || "0",
       maxEarnPerVideo: num(v.maxEarnPerVideo),
+      maxViewsPerVideo: num(v.maxViewsPerVideo),
       cutoffMode: "BUDGET_EXHAUSTED",
       cutoffDays: "",
+      settlementMode: v.settlementMode,
       // Akhir hari di WIB agar kampanye tetap buka sampai tengah malam.
       endDate: v.endDate ? `${v.endDate}T23:59:59+07:00` : "",
       platformRates: PLATFORMS.map((p) => ({ platform: p, cpmRate: num(v.rates[p].cpm) || "0", isEnabled: v.rates[p].enabled })),
@@ -147,11 +158,27 @@ export function CampaignForm({ initial }: { initial: CampaignFormInitial }) {
             >
               <PrefixInput id="budget" prefix="Rp" inputMode="numeric" value={v.totalBudget} onChange={(e) => set("totalBudget", num(e.target.value))} placeholder="5000000" />
             </Field>
-            <Field label="Cap pendapatan per video" htmlFor="cap" optional error={errors.maxEarnPerVideo} hint="Kosongkan jika tanpa batas.">
+            <Field label={TERMS.earnCap} htmlFor="cap" optional error={errors.maxEarnPerVideo} hint="Kosongkan jika tanpa batas.">
               <PrefixInput id="cap" prefix="Rp" inputMode="numeric" value={v.maxEarnPerVideo} onChange={(e) => set("maxEarnPerVideo", num(e.target.value))} />
             </Field>
-            <Field label="Minimum views agar dibayar" htmlFor="minviews" error={errors.minViewsThreshold}>
+            <Field label={TERMS.minViews} htmlFor="minviews" error={errors.minViewsThreshold} hint="Dihitung per video.">
               <Input id="minviews" inputMode="numeric" className="tabular" value={v.minViewsThreshold} onChange={(e) => set("minViewsThreshold", num(e.target.value))} />
+            </Field>
+            <Field
+              label={TERMS.viewCap}
+              htmlFor="maxviews"
+              optional
+              error={errors.maxViewsPerVideo}
+              hint="Views di atas batas ini tetap tercatat, tapi tidak dibayar. Kosongkan jika tanpa batas."
+            >
+              <Input
+                id="maxviews"
+                inputMode="numeric"
+                className="tabular"
+                placeholder="Contoh: 1000000"
+                value={v.maxViewsPerVideo}
+                onChange={(e) => set("maxViewsPerVideo", num(e.target.value))}
+              />
             </Field>
             <Field
               label="Tanggal berakhir"
@@ -170,8 +197,63 @@ export function CampaignForm({ initial }: { initial: CampaignFormInitial }) {
 
       <section className="grid gap-5 lg:grid-cols-3">
         <div>
-          <h3 className="text-tremor-default font-semibold text-slate-900">Tarif CPM per platform</h3>
-          <p className="mt-1 text-tremor-label text-slate-500">Rupiah yang dibayar untuk setiap 1.000 views.</p>
+          <h3 className="text-tremor-default font-semibold text-slate-900">{TERMS.settlementMode}</h3>
+          <p className="mt-1 text-tremor-label text-slate-500">Kapan pendapatan clipper masuk ke saldo mereka. Budget kampanye tetap terpakai saat views disetujui.</p>
+        </div>
+        <div className="lg:col-span-2">
+          <div role="radiogroup" aria-label={TERMS.settlementMode} className="grid gap-3 sm:grid-cols-2">
+            {SETTLEMENT_MODES.map((mode) => {
+              const Icon = mode === "MONTHLY" ? CalendarClock : Zap;
+              const active = v.settlementMode === mode;
+              const disabled = Boolean(initial.settlementLocked) && !active;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={disabled}
+                  onClick={() => set("settlementMode", mode)}
+                  className={cn(
+                    "flex items-start gap-3 rounded-2xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    active
+                      ? "border-blue-500 bg-blue-50/60 ring-1 ring-blue-500"
+                      : "border-slate-200 bg-white hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-slate-200",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
+                      active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500",
+                    )}
+                  >
+                    <Icon className="h-4 w-4" aria-hidden />
+                  </span>
+                  <span className="min-w-0">
+                    <span className={cn("block text-tremor-default font-semibold", active ? "text-blue-900" : "text-slate-900")}>
+                      {SETTLEMENT_MODE_LABELS[mode]}
+                    </span>
+                    <span className="mt-0.5 block text-tremor-label leading-relaxed text-slate-500">{SETTLEMENT_MODE_HINTS[mode]}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {initial.settlementLocked ? (
+            <p className="mt-2 inline-flex items-center gap-1.5 text-tremor-label text-slate-500">
+              <Lock className="h-3.5 w-3.5" aria-hidden /> Tidak bisa diubah karena kampanye ini sudah punya pendapatan tercatat.
+            </p>
+          ) : null}
+          {errors.settlementMode ? <p className="mt-1 text-xs text-red-600">{errors.settlementMode}</p> : null}
+        </div>
+      </section>
+
+      <hr className="border-slate-100" />
+
+      <section className="grid gap-5 lg:grid-cols-3">
+        <div>
+          <h3 className="text-tremor-default font-semibold text-slate-900">{TERMS.rate}</h3>
+          <p className="mt-1 text-tremor-label text-slate-500">Rupiah yang dibayar untuk setiap 1.000 views, per platform.</p>
         </div>
         <div className="lg:col-span-2">
           <div className="divide-y divide-slate-100 rounded-tremor-default border border-slate-200">
@@ -194,7 +276,7 @@ export function CampaignForm({ initial }: { initial: CampaignFormInitial }) {
                       prefix="Rp"
                       suffix="/1.000"
                       inputMode="numeric"
-                      aria-label={`CPM ${PLATFORM_LABELS[p]}`}
+                      aria-label={`${TERMS.rate} ${PLATFORM_LABELS[p]}`}
                       disabled={!rate.enabled}
                       value={rate.cpm}
                       onChange={(e) => setRate(p, { cpm: num(e.target.value) })}

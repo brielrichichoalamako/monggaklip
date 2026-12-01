@@ -70,16 +70,19 @@ export function Pagination({
   page,
   pageCount,
   total,
+  param = "page",
 }: {
   basePath: string;
   params: SearchParams;
   page: number;
   pageCount: number;
   total: number;
+  /** Nama query. Pakai nama lain kalau satu halaman punya dua daftar. */
+  param?: string;
 }) {
   if (total === 0) return null;
-  const prev = page > 1 ? buildHref(basePath, params, { page: String(page - 1) }) : null;
-  const next = page < pageCount ? buildHref(basePath, params, { page: String(page + 1) }) : null;
+  const prev = page > 1 ? buildHref(basePath, params, { [param]: String(page - 1) }) : null;
+  const next = page < pageCount ? buildHref(basePath, params, { [param]: String(page + 1) }) : null;
   const btn = "inline-flex h-10 items-center gap-1 rounded-tremor-small border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 shadow-tremor-input sm:h-8 sm:px-2.5";
   return (
     <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-tremor-label text-slate-500">

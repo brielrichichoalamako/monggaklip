@@ -2,7 +2,13 @@ import "server-only";
 import { getAppUrl } from "@/lib/env";
 import { formatIDR } from "@/lib/finance";
 import { sendEmail } from "@/lib/mail/brevo";
-import { payoutProcessedEmail, socialAccountReviewedEmail, submissionReviewedEmail } from "@/lib/mail/templates";
+import {
+  monthlySettlementEmail,
+  payoutProcessedEmail,
+  socialAccountReviewedEmail,
+  submissionReviewedEmail,
+} from "@/lib/mail/templates";
+import { periodLabel } from "@/lib/period";
 import { PLATFORM_LABELS, type Platform } from "@/lib/constants";
 
 type Recipient = { name: string; email: string };
@@ -53,6 +59,25 @@ export function notifySocialAccountReviewed(params: {
       username: params.username,
       verified: params.verified,
       url: `${getAppUrl()}${params.verified ? "/dashboard/campaigns" : "/dashboard/settings"}`,
+    }),
+  );
+}
+
+export function notifyMonthlySettlement(params: {
+  user: Recipient;
+  periodKey: string;
+  amount: number;
+  campaignCount: number;
+}) {
+  return deliver(
+    "monthly-settlement",
+    params.user.email,
+    monthlySettlementEmail({
+      name: params.user.name,
+      periodLabel: periodLabel(params.periodKey),
+      amount: formatIDR(params.amount),
+      campaignCount: params.campaignCount,
+      url: `${getAppUrl()}/dashboard/wallet`,
     }),
   );
 }

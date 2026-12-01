@@ -39,7 +39,7 @@ export function RegisterForm() {
     return (
       <div className="space-y-4">
         <FormAlert tone="success" message={message} />
-        <p className="text-sm text-slate-300">
+        <p className="text-sm text-slate-600">
           Setelah email diverifikasi, Anda bisa masuk dengan email dan password tadi.
         </p>
         <AuthLink href="/login" className="block text-center text-sm">
@@ -63,7 +63,7 @@ export function RegisterForm() {
           {pending ? "Mendaftar..." : "Daftar"}
         </AuthButton>
 
-        <p className="text-center text-xs text-slate-400">
+        <p className="text-center text-xs text-slate-500">
           Dengan mendaftar, Anda menyetujui syarat dan ketentuan.
         </p>
       </form>

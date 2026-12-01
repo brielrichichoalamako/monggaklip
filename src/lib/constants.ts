@@ -22,8 +22,60 @@ export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
 export const PAYOUT_STATUSES = ["PENDING", "APPROVED_PAID", "REJECTED"] as const;
 export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
 
-export const LEDGER_TYPES = ["EARNING_CREDIT", "WITHDRAW_DEBIT", "WITHDRAW_REFUND"] as const;
+export const LEDGER_TYPES = ["EARNING_CREDIT", "MONTHLY_CREDIT", "WITHDRAW_DEBIT", "WITHDRAW_REFUND"] as const;
 export type LedgerType = (typeof LEDGER_TYPES)[number];
+
+/** Jenis ledger yang dihitung sebagai pendapatan clipper. Semua penjumlahan pendapatan memakai daftar ini. */
+export const EARNING_LEDGER_TYPES = ["EARNING_CREDIT", "MONTHLY_CREDIT"] as const satisfies readonly LedgerType[];
+
+// ---------- Cara pembayaran kampanye ----------
+
+/** PER_VIDEO: pendapatan langsung masuk saldo. MONTHLY: dikumpulkan lalu masuk saldo saat admin tutup buku. */
+export const SETTLEMENT_MODES = ["PER_VIDEO", "MONTHLY"] as const;
+export type SettlementMode = (typeof SETTLEMENT_MODES)[number];
+
+export const SETTLEMENT_MODE_LABELS: Record<SettlementMode, string> = {
+  PER_VIDEO: "Dibayar per video",
+  MONTHLY: "Dibayar bulanan",
+};
+
+export const SETTLEMENT_MODE_HINTS: Record<SettlementMode, string> = {
+  PER_VIDEO: "Pendapatan langsung masuk saldo setiap kali views bertambah dan sudah diperiksa.",
+  MONTHLY: "Pendapatan dikumpulkan selama sebulan, lalu masuk saldo setelah admin menutup buku di awal bulan berikutnya.",
+};
+
+export const PAYOUT_SOURCES = ["AUTO_CUTOFF", "MANUAL_LEGACY"] as const;
+export type PayoutSource = (typeof PAYOUT_SOURCES)[number];
+
+/** INSTANT: sudah masuk saldo atau tidak ada uang. UNSETTLED: menunggu tutup buku. SETTLED: sudah masuk saldo lewat tutup buku. VOIDED: hangus sebelum tutup buku. */
+export const SNAPSHOT_SETTLEMENT_STATUSES = ["INSTANT", "UNSETTLED", "SETTLED", "VOIDED"] as const;
+export type SnapshotSettlementStatus = (typeof SNAPSHOT_SETTLEMENT_STATUSES)[number];
+
+export const SETTLEMENT_PERIOD_STATUSES = ["OPEN", "CLOSING", "CLOSED"] as const;
+export type SettlementPeriodStatus = (typeof SETTLEMENT_PERIOD_STATUSES)[number];
+
+export const SETTLEMENT_PERIOD_STATUS_LABELS: Record<SettlementPeriodStatus, string> = {
+  OPEN: "Belum ditutup",
+  CLOSING: "Sedang diproses",
+  CLOSED: "Sudah ditutup",
+};
+
+/** Setoran yang views-nya dihitung dan dibayar. */
+export const PAID_SUBMISSION_STATUSES = ["APPROVED", "CUTOFF_REACHED"] as const;
+
+/** Pembacaan views yang belum diputuskan admin: dihitung sebagai perkiraan. */
+export const ESTIMATE_READING_STATUSES = ["PENDING", "HELD"] as const;
+
+// ---------- Analitik ----------
+
+export const PERFORMANCE_RANGES = ["30d", "90d", "12m"] as const;
+export type PerformanceRange = (typeof PERFORMANCE_RANGES)[number];
+
+export const PERFORMANCE_RANGE_LABELS: Record<PerformanceRange, string> = {
+  "30d": "30 hari",
+  "90d": "90 hari",
+  "12m": "12 bulan",
+};
 
 export const SNAPSHOT_SOURCES = ["AUTO_SCRAPER", "ADMIN_MANUAL"] as const;
 export type SnapshotSource = (typeof SNAPSHOT_SOURCES)[number];
@@ -75,7 +127,7 @@ export const READING_FLAG_INFO: Record<ReadingFlag, { label: string; hint: strin
   },
   HIGH_PAYOUT: {
     label: "Pendapatan besar",
-    hint: "Nilai yang akan masuk ke saldo clipper cukup besar. Cek angka views dan tarif CPM sebelum menyetujui.",
+    hint: "Nilai yang akan masuk ke saldo clipper cukup besar. Cek angka views dan tarif per 1.000 views sebelum menyetujui.",
     level: "warn",
   },
   BUDGET_NEAR_LIMIT: {
@@ -106,7 +158,43 @@ export const READING_REVIEW_THRESHOLDS = {
   jumpMinDelta: 10_000,
 } as const;
 
-export const BANK_NAMES = ["BCA", "BRI", "BNI", "Mandiri", "CIMB Niaga", "Permata", "DANA", "GoPay", "OVO", "ShopeePay"] as const;
+/**
+ * Pengecekan views berkala yang wajar (tanpa tanda "Periksa dulu") langsung dicatat tanpa antre.
+ * Hanya yang janggal masuk ke "Verifikasi views". Setoran yang disetujui admin otomatis ikut
+ * mencatat views saat disetor, jadi admin tidak memverifikasi hal yang sama dua kali.
+ */
+export const AUTO_APPLY_SAFE_READINGS = true;
+
+/** Alasan admin perlu mengisi views manual (bila tidak ada alasan, views terisi otomatis). */
+export const MANUAL_VIEWS_REASONS = ["MANUAL_MODE", "PLATFORM_DISABLED", "NOT_CONFIGURED", "QUOTA_EXHAUSTED", "LAST_FAILED"] as const;
+export type ManualViewsReason = (typeof MANUAL_VIEWS_REASONS)[number];
+
+export const MANUAL_VIEWS_REASON_LABELS: Record<ManualViewsReason, string> = {
+  MANUAL_MODE: "Mode manual",
+  PLATFORM_DISABLED: "Pengecekan platform nonaktif",
+  NOT_CONFIGURED: "Kunci belum diisi",
+  QUOTA_EXHAUSTED: "Jatah hari ini habis",
+  LAST_FAILED: "Pengecekan terakhir gagal",
+};
+
+/** Batas tunggu cek views saat clipper menyetor, supaya halaman tidak menggantung bila scraper lambat. */
+export const SUBMIT_CHECK_WAIT_MS = 20_000;
+
+// ---------- Bank dan e-wallet tujuan pencairan ----------
+
+/** Daftar saran. Tujuan lain tetap bisa ditulis sendiri lewat pilihan "Lainnya". */
+export const BANK_GROUPS = {
+  "Bank besar": ["BCA", "BRI", "BNI", "Mandiri", "BSI (Bank Syariah Indonesia)", "BTN", "CIMB Niaga", "Permata", "Danamon", "OCBC", "Maybank Indonesia", "Panin", "BTPN", "Bank Mega", "Bank Syariah Muamalat"],
+  "Bank digital": ["Jago", "SeaBank", "Allo Bank", "blu by BCA Digital", "Jenius (BTPN)", "NeoBank (Bank Neo Commerce)", "Bank Raya", "Bank Hana", "Krom Bank", "Superbank", "Bank Aladin Syariah", "Motion Banking"],
+  "Bank daerah": ["Bank DKI", "BJB", "Bank Jatim", "Bank Jateng", "BPD DIY", "BPD Bali", "Bank Sumut", "Bank Nagari", "Bank Riau Kepri", "Bank Sumsel Babel", "Bank Lampung", "Bank Kalbar", "Bank Kalsel", "Bank Kaltimtara", "Bank Sulselbar", "Bank Sulutgo", "Bank NTB Syariah", "Bank NTT", "Bank Papua", "Bank Aceh Syariah", "Bank Jambi", "Bank Bengkulu", "Bank Maluku Malut", "Bank Sultra", "Bank Kalteng"],
+  "Bank lain": ["Bank Sinarmas", "Bank Mayapada", "UOB Indonesia", "HSBC Indonesia", "DBS Indonesia", "Citibank", "Standard Chartered", "Commonwealth Bank", "Bank Woori Saudara", "KB Bank (Bukopin)", "Bank Mestika", "Bank Ganesha", "Bank Victoria", "Bank Capital", "QNB Indonesia", "Bank Nobu", "Bank Amar", "Bank Artha Graha", "Bank China Construction", "Bank Mandiri Taspen", "BCA Syariah", "BNI Syariah", "BRI Syariah", "Permata Syariah", "CIMB Niaga Syariah", "Panin Syariah", "BJB Syariah"],
+  "E-wallet": ["DANA", "GoPay", "OVO", "ShopeePay", "LinkAja", "iSaku", "Sakuku", "DOKU", "Paytren"],
+} as const;
+
+export const BANK_NAMES: readonly string[] = Object.values(BANK_GROUPS).flat();
+
+/** Nilai pilihan "Lainnya" di form (tidak disimpan ke database). */
+export const BANK_OTHER_VALUE = "__lainnya__";
 
 // ---------- Label Bahasa Indonesia ----------
 
@@ -132,7 +220,7 @@ export const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
   PENDING_REVIEW: "Menunggu review",
   APPROVED: "Disetujui",
   REJECTED: "Ditolak",
-  CUTOFF_REACHED: "Batas tercapai",
+  CUTOFF_REACHED: "Masa hitung selesai",
 };
 
 export const PAYOUT_STATUS_LABELS: Record<PayoutStatus, string> = {
@@ -149,6 +237,7 @@ export const SOCIAL_ACCOUNT_STATUS_LABELS: Record<SocialAccountStatus, string> =
 
 export const LEDGER_TYPE_LABELS: Record<LedgerType, string> = {
   EARNING_CREDIT: "Pendapatan views",
+  MONTHLY_CREDIT: "Pendapatan bulanan",
   WITHDRAW_DEBIT: "Penarikan dana",
   WITHDRAW_REFUND: "Pengembalian penarikan",
 };
@@ -160,7 +249,7 @@ export const CUTOFF_MODE_LABELS: Record<CutoffMode, string> = {
 
 export const VIEW_SYNC_MODE_LABELS: Record<ViewSyncMode, string> = {
   AUTO: "Otomatis penuh",
-  HYBRID: "Hybrid (kuota harian)",
+  HYBRID: "Terjadwal (jatah harian)",
   MANUAL: "Manual saja",
 };
 
@@ -168,6 +257,26 @@ export const VERIFICATION_MODE_LABELS: Record<VerificationMode, string> = {
   AUTO: "Otomatis (cek bio)",
   ADMIN_ONLY: "Admin verifikasi manual",
 };
+
+/** Istilah yang tampil di layar. Pakai ini agar bahasa di semua halaman sama dan bebas istilah teknis. */
+export const TERMS = {
+  rate: "Tarif per 1.000 views",
+  rateShort: "Tarif",
+  perThousand: "/1.000 views",
+  earnCap: "Batas pendapatan per video",
+  viewCap: "Batas views dibayar per video",
+  minViews: "Minimum views agar dibayar",
+  autoCheck: "Pengecekan views otomatis",
+  autoCheckLog: "Riwayat pengecekan views",
+  autoCheckQuota: "Jatah pengecekan hari ini",
+  viewsChecked: "Views terverifikasi",
+  earned: "Pendapatan masuk",
+  estimate: "Perkiraan (menunggu verifikasi)",
+  accrued: "Menunggu tutup buku",
+  settlementMode: "Cara pembayaran",
+  monthlyClose: "Tutup buku bulanan",
+  bankUnreadable: "Data rekening tidak terbaca",
+} as const;
 
 // ---------- Warna badge (Tremor color token) ----------
 
@@ -197,6 +306,17 @@ export const SOCIAL_ACCOUNT_STATUS_COLORS: Record<SocialAccountStatus, BadgeColo
   PENDING: "amber",
   VERIFIED: "emerald",
   REJECTED: "red",
+};
+
+export const SETTLEMENT_MODE_COLORS: Record<SettlementMode, BadgeColor> = {
+  PER_VIDEO: "blue",
+  MONTHLY: "violet",
+};
+
+export const SETTLEMENT_PERIOD_STATUS_COLORS: Record<SettlementPeriodStatus, BadgeColor> = {
+  OPEN: "amber",
+  CLOSING: "blue",
+  CLOSED: "emerald",
 };
 
 export const PLATFORM_COLORS: Record<Platform, BadgeColor> = {
@@ -242,6 +362,9 @@ export const DEFAULTS = {
   verificationMode: "ADMIN_ONLY" as VerificationMode,
   dailyScrapeQuota: 150,
   scrapeIntervalHours: 12,
+  cutoffDayOfMonth: 20 as number | null,
+  payoutDayOfMonth: 25,
+  autoCutoffEnabled: true,
 } as const;
 
 /** Mapping prefix kode verifikasi bio. Contoh: MK-4921. */

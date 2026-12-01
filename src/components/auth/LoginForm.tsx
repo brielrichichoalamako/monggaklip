@@ -100,12 +100,12 @@ export function LoginForm() {
           {...register("password")}
         />
 
-        <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-200">
+        <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-700">
           <input
             type="checkbox"
             checked={remember}
             onChange={(e) => setRemember(e.target.checked)}
-            className="h-4 w-4 rounded border-slate-500 bg-slate-800 accent-sky-400"
+            className="h-4 w-4 rounded border-slate-300 text-blue-600 accent-blue-600 focus:ring-blue-500"
           />
           Ingat email saya
         </label>
@@ -147,7 +147,7 @@ function ResendLink({ email }: { email: string }) {
       >
         {pending ? "Mengirim..." : "Kirim ulang email verifikasi"}
       </button>
-      {state ? <p className="mt-1 text-slate-400">{state}</p> : null}
+      {state ? <p className="mt-1 text-slate-500">{state}</p> : null}
     </div>
   );
 }

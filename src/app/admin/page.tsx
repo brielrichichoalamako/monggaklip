@@ -1,38 +1,41 @@
 import Link from "next/link";
-import { ArrowRight, BadgeCheck, Banknote, Film, Megaphone, Plus, Wallet } from "lucide-react";
+import { ArrowRight, BadgeCheck, Banknote, BookCheck, Film, Megaphone, Plus, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Progress } from "@/components/ui/progress";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Donut, RankList, TrendChart } from "@/components/charts";
+import { Donut, RankList } from "@/components/charts";
+import { PerformanceChartCard } from "@/components/analytics/PerformanceView";
 import { formatIDR, formatInt } from "@/lib/finance";
 import { formatCompact } from "@/lib/format";
-import { PLATFORM_LABELS } from "@/lib/constants";
+import { PLATFORM_LABELS, TERMS } from "@/lib/constants";
 import { requireRole } from "@/lib/auth/session";
-import { getAdminOverview, getDailySeries, getPlatformBreakdown, getTopCampaigns, getTopClippers } from "@/services/analytics";
+import { getAdminOverview, getPerformance, getPlatformBreakdown, getTopCampaigns, getTopClippers } from "@/services/analytics";
+import { countClosablePeriods, getAccruedTotal } from "@/services/settlements";
 
 export const metadata = { title: "Ringkasan Admin" };
 
 export default async function AdminOverviewPage() {
   await requireRole("ADMIN");
-  const [o, series, platforms, topCampaigns, topClippers] = await Promise.all([
+  const [o, performance, platforms, topCampaigns, topClippers, accrued, closable] = await Promise.all([
     getAdminOverview(),
-    getDailySeries(30),
+    getPerformance({ range: "30d" }),
     getPlatformBreakdown(),
     getTopCampaigns(5),
     getTopClippers(5),
+    getAccruedTotal(),
+    countClosablePeriods(),
   ]);
 
-  const earned30 = series.reduce((a, p) => a + p.Pendapatan, 0);
-  const views30 = series.reduce((a, p) => a + p.Views, 0);
   const budgetRatio = o.budgetTotal > 0 ? o.budgetUsed / o.budgetTotal : 0;
 
   const tasks = [
     { label: "Setoran menunggu review", count: o.pendingSubmissions, href: "/admin/submissions?status=PENDING_REVIEW", icon: Film },
     { label: "Akun sosmed menunggu verifikasi", count: o.pendingSocialAccounts, href: "/admin/social-accounts?status=PENDING", icon: BadgeCheck },
     { label: "Pencairan menunggu transfer", count: o.pendingPayoutCount, href: "/admin/payouts?status=PENDING", icon: Wallet },
+    { label: "Bulan siap tutup buku", count: closable, href: "/admin/settlements", icon: BookCheck },
   ];
 
   return (
@@ -61,7 +64,11 @@ export default async function AdminOverviewPage() {
         <KpiCard
           label="Saldo clipper (belum ditarik)"
           value={formatIDR(o.clipperBalance)}
-          hint={`${formatInt(o.activeClippers)} clipper aktif`}
+          hint={
+            accrued.amount > 0
+              ? `+${formatIDR(accrued.amount)} ${TERMS.accrued.toLowerCase()} · ${formatInt(o.activeClippers)} clipper aktif`
+              : `${formatInt(o.activeClippers)} clipper aktif`
+          }
           icon={<Banknote className="h-4 w-4" />}
           tone="emerald"
           href="/admin/clippers"
@@ -85,22 +92,18 @@ export default async function AdminOverviewPage() {
       </div>
 
       <div className="mt-5 grid gap-4 sm:mt-6 sm:gap-6 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader title="Pendapatan clipper" description="Akumulasi dari views terbayar, 30 hari terakhir" />
-          <CardBody>
-            <div className="mb-4 flex flex-wrap gap-x-8 gap-y-3">
-              <div>
-                <p className="text-tremor-label text-slate-500">Pendapatan 30 hari</p>
-                <p className="tabular text-xl font-semibold text-slate-900">{formatIDR(earned30)}</p>
-              </div>
-              <div>
-                <p className="text-tremor-label text-slate-500">Views terbayar 30 hari</p>
-                <p className="tabular text-xl font-semibold text-slate-900">{formatInt(views30)}</p>
-              </div>
-            </div>
-            <TrendChart data={series} categories={["Pendapatan"]} format="money" className="h-44 sm:h-56" />
-          </CardBody>
-        </Card>
+        <div className="xl:col-span-2">
+          <PerformanceChartCard
+            data={performance}
+            title="Views dan pendapatan clipper, 30 hari"
+            showTotals
+            action={
+              <Link href="/admin/analytics" className="inline-flex items-center gap-1 text-tremor-label font-medium text-blue-600 hover:underline">
+                Lihat analitik <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              </Link>
+            }
+          />
+        </div>
 
         <Card>
           <CardHeader title="Views per platform" description="Setoran disetujui" />
@@ -166,7 +169,7 @@ export default async function AdminOverviewPage() {
           <CardHeader title="Clipper teratas" description="Berdasarkan pendapatan" />
           <CardBody>
             {topClippers.length ? (
-              <RankList data={topClippers.map((c) => ({ name: c.name, value: c.earned }))} format="money" color="emerald" />
+              <RankList data={topClippers.map((c) => ({ name: c.name, value: c.earned, href: `/admin/clippers/${c.id}` }))} format="money" color="emerald" />
             ) : (
               <EmptyState title="Belum ada pendapatan" className="py-6" />
             )}

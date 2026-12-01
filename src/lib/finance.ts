@@ -35,15 +35,20 @@ export function formatInt(value: number): string {
 /**
  * Views yang bisa dibayar sejak pembayaran terakhir.
  * Di bawah ambang minimum, tidak ada yang dibayar (return 0).
+ * Jika kampanye punya batas views per video, views di atas batas itu tidak dihitung
+ * (tetap tercatat sebagai views video, hanya tidak dibayar).
  */
 export function computeBillableDelta(params: {
   latestViews: number;
   paidViews: number;
   minViewsThreshold: number;
+  maxViewsPerVideo?: number | null;
 }): number {
-  const { latestViews, paidViews, minViewsThreshold } = params;
+  const { latestViews, paidViews, minViewsThreshold, maxViewsPerVideo } = params;
   if (latestViews < minViewsThreshold) return 0;
-  return Math.max(0, latestViews - paidViews);
+  const countable =
+    maxViewsPerVideo != null && maxViewsPerVideo > 0 ? Math.min(latestViews, maxViewsPerVideo) : latestViews;
+  return Math.max(0, countable - paidViews);
 }
 
 /** rawEarnings = (billableDelta / 1000) * cpmRate */
@@ -89,6 +94,8 @@ export function computeViewEarnings(params: {
   cpmRate: number;
   minViewsThreshold: number;
   maxEarnPerVideo: number | null;
+  /** Batas views yang dibayar per video. Kosong atau null = tanpa batas. */
+  maxViewsPerVideo?: number | null;
   campaignTotalBudget: number;
   campaignUsedBudget: number;
   campaignActive: boolean;
@@ -99,6 +106,7 @@ export function computeViewEarnings(params: {
     latestViews,
     paidViews,
     minViewsThreshold: params.minViewsThreshold,
+    maxViewsPerVideo: params.maxViewsPerVideo,
   });
   const raw = computeRawEarnings(billable, cpmRate);
 

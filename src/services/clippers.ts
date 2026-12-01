@@ -1,6 +1,7 @@
 import "server-only";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { PAID_SUBMISSION_STATUSES } from "@/lib/constants";
 import { ServiceError } from "@/lib/errors";
 import { paginate, type Paginated } from "@/lib/pagination";
 import type { ProfileInput } from "@/lib/validations/profile";
@@ -16,6 +17,7 @@ export type ClipperRow = {
   hasBankAccount: boolean;
   verifiedAccounts: number;
   submissionCount: number;
+  campaignsJoined: number;
   totalViews: number;
   totalEarned: number;
   balance: number;
@@ -48,18 +50,23 @@ export async function listClippers(params: { q?: string; status?: "active" | "in
   });
 
   const ids = users.map((u) => u.id);
-  const [balances, subs] = ids.length
+  const [balances, subs, joined] = ids.length
     ? await Promise.all([
         prisma.walletLedger.groupBy({ by: ["userId"], where: { userId: { in: ids } }, _sum: { amount: true } }),
         prisma.clipSubmission.groupBy({
           by: ["clipperId"],
-          where: { clipperId: { in: ids } },
+          where: { clipperId: { in: ids }, status: { in: [...PAID_SUBMISSION_STATUSES] } },
           _sum: { currentViews: true, totalEarned: true },
         }),
+        prisma.$queryRaw<{ clipperId: string; n: unknown }[]>`
+          SELECT clipperId, COUNT(DISTINCT campaignId) AS n FROM ClipSubmission
+          WHERE clipperId IN (${Prisma.join(ids)}) AND status <> 'REJECTED'
+          GROUP BY clipperId`,
       ])
-    : [[], []];
+    : [[], [], []];
   const balanceMap = new Map(balances.map((b) => [b.userId, Number(b._sum.amount ?? 0)]));
   const subMap = new Map(subs.map((s) => [s.clipperId, s._sum]));
+  const joinedMap = new Map(joined.map((j) => [j.clipperId, Number(j.n ?? 0)]));
 
   return {
     items: users.map((u) => ({
@@ -73,6 +80,7 @@ export async function listClippers(params: { q?: string; status?: "active" | "in
       hasBankAccount: Boolean(u.bankAccount),
       verifiedAccounts: u._count.socialAccounts,
       submissionCount: u._count.submissions,
+      campaignsJoined: joinedMap.get(u.id) ?? 0,
       totalViews: subMap.get(u.id)?.currentViews ?? 0,
       totalEarned: Number(subMap.get(u.id)?.totalEarned ?? 0),
       balance: balanceMap.get(u.id) ?? 0,
@@ -81,6 +89,28 @@ export async function listClippers(params: { q?: string; status?: "active" | "in
     page: pg.page,
     pageCount: pg.pageCount,
   };
+}
+
+/** Profil clipper untuk halaman detail admin. */
+export async function getClipperDetail(userId: string) {
+  return prisma.user.findFirst({
+    where: { id: userId, role: "CLIPPER" },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      whatsapp: true,
+      isActive: true,
+      emailVerified: true,
+      createdAt: true,
+      bankAccount: { select: { bankName: true, accountNumber: true, accountHolderName: true } },
+      socialAccounts: {
+        where: { status: "VERIFIED" },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, platform: true, username: true, profileUrl: true },
+      },
+    },
+  });
 }
 
 export async function setUserActive(actorId: string, userId: string, isActive: boolean) {

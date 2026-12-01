@@ -5,7 +5,7 @@ import { ServiceError } from "@/lib/errors";
 import { computeNetTransfer, formatIDR, roundMoney, withdrawDebitAmount } from "@/lib/finance";
 import { paginate, type Paginated } from "@/lib/pagination";
 import { assertValidObjectKey, MediaValidationError } from "@/lib/storage/media";
-import type { PayoutStatus } from "@/lib/constants";
+import { EARNING_LEDGER_TYPES, type PayoutStatus } from "@/lib/constants";
 import type { BankAccountInput } from "@/lib/validations/payout";
 import { getPlatformConfig } from "@/services/platformConfig";
 
@@ -38,7 +38,7 @@ export type WalletSummary = {
 export async function getWalletSummary(userId: string): Promise<WalletSummary> {
   const [balance, earned, paid, pending] = await Promise.all([
     getBalance(userId),
-    prisma.walletLedger.aggregate({ where: { userId, type: "EARNING_CREDIT" }, _sum: { amount: true } }),
+    prisma.walletLedger.aggregate({ where: { userId, type: { in: [...EARNING_LEDGER_TYPES] } }, _sum: { amount: true } }),
     prisma.payoutRequest.aggregate({ where: { userId, status: "APPROVED_PAID" }, _sum: { netTransferAmount: true } }),
     prisma.payoutRequest.findFirst({ where: { userId, status: "PENDING" }, orderBy: { createdAt: "desc" } }),
   ]);
@@ -214,27 +214,60 @@ export async function cancelPayout(userId: string, payoutId: string) {
   });
 }
 
+const payoutSettlementInclude = {
+  select: {
+    id: true,
+    periodKey: true,
+    campaignCount: true,
+    submissionCount: true,
+    totalViews: true,
+    totalAmount: true,
+    items: {
+      include: { campaign: { select: { id: true, title: true } } },
+    },
+  },
+} satisfies Prisma.MonthlySettlementDefaultArgs;
+
 export async function listPayoutsClipper(userId: string, page: number) {
   const where = { userId };
   const total = await prisma.payoutRequest.count({ where });
   const pg = paginate(page, total);
-  const items = await prisma.payoutRequest.findMany({ where, orderBy: { createdAt: "desc" }, skip: pg.skip, take: pg.take });
+  const items = await prisma.payoutRequest.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    skip: pg.skip,
+    take: pg.take,
+    include: { settlement: payoutSettlementInclude },
+  });
   return { items, total, page: pg.page, pageCount: pg.pageCount };
 }
 
 const adminPayoutInclude = {
   user: { select: { id: true, name: true, email: true, whatsapp: true } },
+  settlement: payoutSettlementInclude,
 } satisfies Prisma.PayoutRequestInclude;
 
 export type AdminPayoutRow = Prisma.PayoutRequestGetPayload<{ include: typeof adminPayoutInclude }>;
 
+export async function listPayoutPeriods(): Promise<string[]> {
+  const rows = await prisma.payoutRequest.findMany({
+    where: { periodKey: { not: null } },
+    distinct: ["periodKey"],
+    orderBy: { periodKey: "desc" },
+    select: { periodKey: true },
+  });
+  return rows.flatMap((r) => (r.periodKey ? [r.periodKey] : []));
+}
+
 export async function listPayoutsAdmin(params: {
   status?: PayoutStatus;
+  periodKey?: string;
   q?: string;
   page: number;
 }): Promise<Paginated<AdminPayoutRow>> {
   const where: Prisma.PayoutRequestWhereInput = {
     ...(params.status ? { status: params.status } : {}),
+    ...(params.periodKey ? { periodKey: params.periodKey } : {}),
     ...(params.q
       ? { OR: [{ user: { email: { contains: params.q } } }, { user: { name: { contains: params.q } } }] }
       : {}),

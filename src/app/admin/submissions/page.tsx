@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ExternalLink, X } from "lucide-react";
+import { ExternalLink, TriangleAlert, X } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/badge";
@@ -8,13 +8,15 @@ import { SearchBox } from "@/components/ui/search-box";
 import { FilterTabs, Pagination, buildHref } from "@/components/ui/query-links";
 import { PlatformIcon } from "@/components/ui/brand";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
-import { ManualViewsButton, SubmissionReviewActions } from "@/components/admin/SubmissionActions";
+import { RevokeSubmissionButton, SubmissionReviewActions } from "@/components/admin/SubmissionActions";
+import { ManualViewsCell } from "@/components/admin/ManualViewsCell";
+import { manualViewsReasonFor } from "@/services/viewSource";
 import { requireRole } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { formatIDR, formatInt } from "@/lib/finance";
 import { formatRelative, shortUrl } from "@/lib/format";
 import { firstParam, parsePage, pickParam, searchQuery, type SearchParams } from "@/lib/pagination";
-import { PLATFORM_LABELS, SUBMISSION_STATUS_LABELS, SUBMISSION_STATUSES, type Platform } from "@/lib/constants";
+import { PLATFORM_LABELS, READING_FLAG_INFO, SUBMISSION_STATUS_LABELS, SUBMISSION_STATUSES, type Platform } from "@/lib/constants";
 import { countSubmissionsByStatus, listSubmissionsAdmin } from "@/services/submissions";
 
 export const metadata = { title: "Review setoran" };
@@ -37,12 +39,13 @@ export default async function AdminSubmissionsPage({ searchParams }: { searchPar
     campaignId ? prisma.campaign.findUnique({ where: { id: campaignId }, select: { title: true } }) : null,
   ]);
   const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0);
+  const manualReasons = await manualViewsReasonFor(data.items.filter((s) => s.status === "APPROVED"));
 
   return (
     <>
       <PageHeader
         title="Review setoran"
-        description="Cek setiap video: dari bahan kampanye, diunggah akun yang terverifikasi, dan sesuai aturan."
+        description="Cek setiap video: dari bahan kampanye, diunggah akun yang terverifikasi, dan sesuai aturan. Saat disetujui, views yang terbaca langsung dihitung, jadi tidak perlu diverifikasi lagi."
       />
 
       {campaign ? (
@@ -138,19 +141,41 @@ export default async function AdminSubmissionsPage({ searchParams }: { searchPar
                     {s.status === "PENDING_REVIEW" && s.previewEarnings !== null ? (
                       <>
                         {formatIDR(s.previewEarnings)}
-                        <p className="text-tremor-label font-normal text-slate-400">perkiraan</p>
+                        <p className="text-tremor-label font-normal text-slate-400">dicatat saat disetujui</p>
+                        {s.previewFlags
+                          .filter((f) => READING_FLAG_INFO[f].level === "warn")
+                          .map((f) => (
+                            <p key={f} className="mt-0.5 inline-flex items-center gap-1 text-tremor-label font-normal text-amber-700" title={READING_FLAG_INFO[f].hint}>
+                              <TriangleAlert className="h-3 w-3" aria-hidden /> {READING_FLAG_INFO[f].label}
+                            </p>
+                          ))}
                       </>
                     ) : s.status === "PENDING_REVIEW" ? (
                       <span className="font-normal text-slate-400">—</span>
                     ) : (
                       formatIDR(Number(s.totalEarned))
                     )}
+                    {s.rateInfo ? (
+                      <div className="mt-1 border-t border-slate-100 pt-1 text-tremor-label font-normal text-slate-500">
+                        <p className="font-medium text-slate-600">{formatIDR(s.rateInfo.cpmRate)} / 1.000 views</p>
+                        <p>
+                          {s.rateInfo.minViews > 0 ? `min. ${formatInt(s.rateInfo.minViews)} views` : "tanpa minimum"}
+                          {s.rateInfo.maxEarn !== null ? ` · maks ${formatIDR(s.rateInfo.maxEarn)}` : ""}
+                          {s.rateInfo.maxViews !== null ? ` · maks ${formatInt(s.rateInfo.maxViews)} views` : ""}
+                        </p>
+                      </div>
+                    ) : null}
                   </Td>
                   <Td className="text-right">
                     {s.status === "PENDING_REVIEW" ? (
                       <SubmissionReviewActions submissionId={s.id} />
                     ) : s.status === "APPROVED" ? (
-                      <ManualViewsButton submissionId={s.id} currentViews={s.currentViews} />
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        <ManualViewsCell submissionId={s.id} currentViews={s.currentViews} reason={manualReasons.get(s.id)} />
+                        <RevokeSubmissionButton submissionId={s.id} unsettledViews={s.unsettledViews} unsettledEarnings={s.unsettledEarnings} />
+                      </div>
+                    ) : s.status === "CUTOFF_REACHED" && s.unsettledEarnings > 0 ? (
+                      <RevokeSubmissionButton submissionId={s.id} unsettledViews={s.unsettledViews} unsettledEarnings={s.unsettledEarnings} />
                     ) : (
                       <span className="text-tremor-label text-slate-400">-</span>
                     )}

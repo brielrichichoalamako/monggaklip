@@ -80,7 +80,7 @@ export function ScrapeLogList({ logs }: { logs: LogRowData[] }) {
       <Dialog
         open={open !== null}
         onOpenChange={(next) => !next && setOpen(null)}
-        title="Detail log scraper"
+        title="Detail pengecekan views"
         description={open ? open.absolute : undefined}
         size="lg"
         footer={
@@ -115,14 +115,14 @@ export function ScrapeLogList({ logs }: { logs: LogRowData[] }) {
                 <dd className="font-medium text-slate-900">{open.success ? "Berhasil" : "Gagal"}</dd>
               </div>
               <div>
-                <dt className="text-tremor-label text-slate-500">Kuota terpakai</dt>
+                <dt className="text-tremor-label text-slate-500">Jatah terpakai</dt>
                 <dd className="tabular font-medium text-slate-900">{open.quotaCost}</dd>
               </div>
             </dl>
 
             {open.target ? (
               <div className="rounded-tremor-default border border-slate-200 bg-slate-50 p-3">
-                <p className="text-tremor-label font-medium uppercase tracking-wide text-slate-500">Video yang di-scrape</p>
+                <p className="text-tremor-label font-medium uppercase tracking-wide text-slate-500">Video yang dicek</p>
                 <p className="mt-1 break-all font-medium text-slate-900">{open.target.videoUrl}</p>
                 <p className="mt-1 text-tremor-label text-slate-600">
                   {open.target.clipperName} (@{open.target.username}) · {open.target.campaignTitle}
@@ -133,7 +133,7 @@ export function ScrapeLogList({ logs }: { logs: LogRowData[] }) {
                 </p>
               </div>
             ) : (
-              <p className="text-tremor-label text-slate-500">Setoran yang di-scrape sudah tidak ada.</p>
+              <p className="text-tremor-label text-slate-500">Setoran yang dicek sudah tidak ada.</p>
             )}
 
             {open.message ? (

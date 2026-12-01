@@ -7,8 +7,8 @@ export function firstParam(params: SearchParams, key: string): string | undefine
   return Array.isArray(v) ? v[0] : v;
 }
 
-export function parsePage(params: SearchParams): number {
-  const n = Number(firstParam(params, "page") ?? "1");
+export function parsePage(params: SearchParams, key = "page"): number {
+  const n = Number(firstParam(params, key) ?? "1");
   return Number.isInteger(n) && n > 0 ? Math.min(n, 10_000) : 1;
 }
 
@@ -16,6 +16,12 @@ export function parsePage(params: SearchParams): number {
 export function pickParam<T extends string>(params: SearchParams, key: string, allowed: readonly T[]): T | undefined {
   const v = firstParam(params, key);
   return v && (allowed as readonly string[]).includes(v) ? (v as T) : undefined;
+}
+
+/** ID record (cuid) dari query. Nilai lain diabaikan. */
+export function idParam(params: SearchParams, key: string): string | undefined {
+  const v = firstParam(params, key);
+  return v && /^[a-z0-9]{8,40}$/i.test(v) ? v : undefined;
 }
 
 export function searchQuery(params: SearchParams): string | undefined {

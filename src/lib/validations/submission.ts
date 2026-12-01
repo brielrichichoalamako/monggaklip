@@ -26,6 +26,10 @@ export const submissionReviewBodySchema = z.discriminatedUnion("action", [
   }),
 ]);
 
+export const submissionRevokeSchema = z.object({
+  reason: z.string().trim().min(3, "Isi alasan pencabutan").max(500),
+});
+
 export const manualViewsSchema = z.object({
   submissionId: z.string().min(1),
   recordedViews: z.coerce.number().int().min(0).max(10_000_000_000),

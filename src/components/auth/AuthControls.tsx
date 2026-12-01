@@ -24,7 +24,7 @@ export const AuthPasswordInput = React.forwardRef<HTMLInputElement, Omit<React.I
           onClick={() => setVisible((v) => !v)}
           aria-label={visible ? "Sembunyikan password" : "Tampilkan password"}
           aria-pressed={visible}
-          className="absolute inset-y-0 right-0 flex w-12 items-center sm:w-11 justify-center rounded-r-lg text-slate-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
+          className="absolute inset-y-0 right-0 flex w-12 items-center sm:w-11 justify-center rounded-r-lg text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
         >
           {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </button>
@@ -99,7 +99,7 @@ export const AuthField = React.forwardRef<HTMLInputElement, AuthFieldProps>(
       <div>
         <div className="mb-1.5 flex items-center justify-between gap-3">
           <label htmlFor={inputId} className={cn(authLabelClass, "mb-0")}>
-            {def.label} <span className="text-red-400" aria-hidden>*</span>
+            {def.label} <span className="text-red-500" aria-hidden>*</span>
           </label>
           {labelAction}
         </div>
@@ -113,7 +113,7 @@ export const AuthField = React.forwardRef<HTMLInputElement, AuthFieldProps>(
             <FieldError message={error} />
           </div>
         ) : def.hint ? (
-          <p id={`${inputId}-hint`} className="mt-1.5 text-xs text-slate-400">
+          <p id={`${inputId}-hint`} className="mt-1.5 text-xs text-slate-500">
             {def.hint}
           </p>
         ) : null}
@@ -135,9 +135,9 @@ export const AuthButton = React.forwardRef<HTMLButtonElement, AuthButtonProps>(
       disabled={disabled || pending}
       aria-busy={pending || undefined}
       className={cn(
-        "inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium sm:h-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 disabled:cursor-not-allowed disabled:opacity-60",
-        variant === "primary" && "bg-sky-400 text-slate-950 hover:bg-sky-300",
-        variant === "secondary" && "border border-slate-600/60 bg-slate-800 text-white hover:bg-slate-700",
+        "inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:h-11",
+        variant === "primary" && "bg-blue-600 text-white shadow-tremor-input hover:bg-blue-700",
+        variant === "secondary" && "border border-slate-200 bg-white text-slate-900 shadow-tremor-input hover:bg-slate-50",
         pending && "btn-sheen",
         pending && variant === "secondary" && "btn-sheen-dark",
         className,

@@ -1,4 +1,4 @@
-import { PLATFORMS, type CutoffMode, type Platform } from "@/lib/constants";
+import { PLATFORMS, type CutoffMode, type Platform, type SettlementMode } from "@/lib/constants";
 import { toDateInputValue } from "@/lib/format";
 import type { CampaignView } from "@/services/campaigns";
 
@@ -13,9 +13,13 @@ export type CampaignFormInitial = {
   totalBudget: string;
   minViewsThreshold: string;
   maxEarnPerVideo: string;
+  maxViewsPerVideo: string;
   cutoffMode: CutoffMode;
   cutoffDays: string;
   endDate: string;
+  settlementMode: SettlementMode;
+  /** Cara pembayaran terkunci setelah ada pendapatan tercatat. */
+  settlementLocked?: boolean;
   usedBudget?: number;
   rates: Record<Platform, { enabled: boolean; cpm: string }>;
 };
@@ -30,9 +34,11 @@ export const EMPTY_CAMPAIGN: CampaignFormInitial = {
   totalBudget: "",
   minViewsThreshold: "1000",
   maxEarnPerVideo: "",
+  maxViewsPerVideo: "",
   cutoffMode: "BUDGET_EXHAUSTED",
   cutoffDays: "",
   endDate: "",
+  settlementMode: "PER_VIDEO",
   rates: {
     TIKTOK: { enabled: true, cpm: "15000" },
     INSTAGRAM: { enabled: true, cpm: "12000" },
@@ -40,7 +46,7 @@ export const EMPTY_CAMPAIGN: CampaignFormInitial = {
   },
 };
 
-export function campaignToFormInitial(c: CampaignView): CampaignFormInitial {
+export function campaignToFormInitial(c: CampaignView, settlementLocked = false): CampaignFormInitial {
   const rates = { ...EMPTY_CAMPAIGN.rates };
   for (const p of PLATFORMS) {
     const r = c.rates.find((x) => x.platform === p);
@@ -57,9 +63,12 @@ export function campaignToFormInitial(c: CampaignView): CampaignFormInitial {
     totalBudget: String(Math.round(c.totalBudget)),
     minViewsThreshold: String(c.minViewsThreshold),
     maxEarnPerVideo: c.maxEarnPerVideo === null ? "" : String(Math.round(c.maxEarnPerVideo)),
+    maxViewsPerVideo: c.maxViewsPerVideo === null ? "" : String(c.maxViewsPerVideo),
     cutoffMode: c.cutoffMode,
     cutoffDays: c.cutoffDays ? String(c.cutoffDays) : "14",
     endDate: toDateInputValue(c.endDate),
+    settlementMode: c.settlementMode,
+    settlementLocked,
     usedBudget: c.usedBudget,
     rates,
   };

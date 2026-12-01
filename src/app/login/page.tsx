@@ -9,7 +9,6 @@ export default function LoginPage() {
   return (
     <AuthCard
       title="Masuk ke {brand}"
-      description="Masuk dengan email dan password, atau gunakan akun Google."
       footer={
         <>
           Belum punya akun?{" "}

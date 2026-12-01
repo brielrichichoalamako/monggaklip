@@ -12,6 +12,8 @@ type Summary = {
   attempted: number;
   scraped: number;
   failed: number;
+  applied: number;
+  appliedEarnings: number;
   queued: number;
   queuedEarnings: number;
   cutoffMarked: number;
@@ -23,9 +25,9 @@ type Summary = {
 const SKIP_LABELS: Record<string, string> = {
   MANUAL_MODE: "mode manual",
   PLATFORM_DISABLED: "platform nonaktif",
-  QUOTA_EXHAUSTED: "kuota habis",
+  QUOTA_EXHAUSTED: "jatah harian habis",
   INTERVAL_NOT_ELAPSED: "belum waktunya",
-  NOT_CONFIGURED: "scraper belum dikonfigurasi",
+  NOT_CONFIGURED: "kunci pengecekan belum diisi",
   NO_RATE: "tarif nonaktif",
   PENDING_APPROVAL: "menunggu persetujuan",
 };
@@ -49,15 +51,16 @@ export function SyncViewsButton() {
         const skipped = Object.entries(s.skipped)
           .map(([k, n]) => `${n} ${SKIP_LABELS[k] ?? k}`)
           .join(", ");
-        const queue = s.queued > 0 ? ` · ${s.queued} menunggu persetujuan (${formatIDR(s.queuedEarnings)})` : "";
-        toast.success(`Sync selesai: ${s.scraped} berhasil, ${s.failed} gagal, ${s.cutoffMarked} mencapai batas waktu`, {
-          description: `Kuota ${s.quotaUsedToday}/${s.quotaLimit}${queue}${skipped ? ` · Dilewati: ${skipped}` : ""}`,
+        const applied = s.applied > 0 ? ` · ${s.applied} langsung dicatat (${formatIDR(s.appliedEarnings)})` : "";
+        const queue = s.queued > 0 ? ` · ${s.queued} perlu ditinjau (${formatIDR(s.queuedEarnings)})` : "";
+        toast.success(`Pengecekan selesai: ${s.scraped} berhasil, ${s.failed} gagal, ${s.cutoffMarked} masa hitungnya selesai`, {
+          description: `Jatah terpakai ${s.quotaUsedToday}/${s.quotaLimit}${applied}${queue}${skipped ? ` · Dilewati: ${skipped}` : ""}`,
         });
         nav.refresh();
       }}
     >
       <RefreshCw className="h-4 w-4" aria-hidden />
-      {pending ? "Menyinkronkan..." : "Sync views sekarang"}
+      {pending ? "Mengecek views..." : "Cek views sekarang"}
     </Button>
   );
 }

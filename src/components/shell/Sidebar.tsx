@@ -7,6 +7,8 @@ import * as RadixDialog from "@radix-ui/react-dialog";
 import { signOut } from "next-auth/react";
 import {
   BadgeCheck,
+  BarChart3,
+  BookCheck,
   Eye,
   Film,
   LayoutDashboard,
@@ -23,17 +25,25 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/ui/brand";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useBadges } from "@/components/shell/BadgesProvider";
+import { PanduanTrigger } from "@/components/clipper/PanduanGuide";
 import { cn } from "@/lib/utils";
 import type { BrandView } from "@/lib/siteContent/schema";
 
 export type ShellVariant = "admin" | "clipper";
 
-type NavItem = { href: string; label: string; icon: LucideIcon; badgeKey?: string; exact?: boolean };
+/** bottomNav: false = hanya di sidebar/menu akun, tidak di tab bawah HP. */
+type NavItem = { href: string; label: string; icon: LucideIcon; badgeKey?: string; exact?: boolean; bottomNav?: boolean };
 type NavGroup = { title?: string; items: NavItem[] };
 
 const NAV: Record<ShellVariant, NavGroup[]> = {
   admin: [
-    { items: [{ href: "/admin", label: "Ringkasan", icon: LayoutDashboard, exact: true }] },
+    {
+      items: [
+        { href: "/admin", label: "Ringkasan", icon: LayoutDashboard, exact: true },
+        { href: "/admin/analytics", label: "Analitik", icon: BarChart3 },
+      ],
+    },
     {
       title: "Operasional",
       items: [
@@ -41,6 +51,7 @@ const NAV: Record<ShellVariant, NavGroup[]> = {
         { href: "/admin/submissions", label: "Review setoran", icon: Film, badgeKey: "submissions" },
         { href: "/admin/views", label: "Verifikasi views", icon: Eye, badgeKey: "viewReadings" },
         { href: "/admin/social-accounts", label: "Akun sosmed", icon: BadgeCheck, badgeKey: "socialAccounts" },
+        { href: "/admin/settlements", label: "Tutup buku", icon: BookCheck, badgeKey: "settlements" },
         { href: "/admin/payouts", label: "Pencairan", icon: Wallet, badgeKey: "payouts" },
       ],
     },
@@ -59,9 +70,10 @@ const NAV: Record<ShellVariant, NavGroup[]> = {
       items: [
         { href: "/dashboard", label: "Ringkasan", icon: LayoutDashboard, exact: true },
         { href: "/dashboard/campaigns", label: "Kampanye", icon: Megaphone },
-        { href: "/dashboard/submissions", label: "Setoran saya", icon: Film },
-        { href: "/dashboard/wallet", label: "Dompet", icon: Wallet },
-        { href: "/dashboard/settings", label: "Pengaturan", icon: Settings, badgeKey: "settings" },
+        { href: "/dashboard/submissions", label: "Setoran saya", icon: Film, badgeKey: "submissions" },
+        { href: "/dashboard/performa", label: "Performa", icon: BarChart3 },
+        { href: "/dashboard/wallet", label: "Dompet", icon: Wallet, badgeKey: "wallet" },
+        { href: "/dashboard/settings", label: "Pengaturan", icon: Settings, badgeKey: "settings", bottomNav: false },
       ],
     },
   ],
@@ -73,8 +85,9 @@ function isActive(pathname: string, item: NavItem) {
   return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-function NavList({ variant, badges, onNavigate }: { variant: ShellVariant; badges: Record<string, number>; onNavigate?: () => void }) {
+function NavList({ variant, onNavigate }: { variant: ShellVariant; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const badges = useBadges();
   return (
     <nav className="flex flex-1 flex-col gap-5 px-3" aria-label="Navigasi utama">
       {NAV[variant].map((group, i) => (
@@ -99,10 +112,17 @@ function NavList({ variant, badges, onNavigate }: { variant: ShellVariant; badge
                     )}
                   >
                     <Icon className={cn("h-4 w-4 shrink-0", active ? "text-blue-600" : "text-slate-400 group-hover:text-slate-500")} aria-hidden />
-                    <span className="flex-1 truncate">{item.label}</span>
+                    <span className={cn("flex-1 truncate", count > 0 && !active && "font-semibold text-slate-900")}>{item.label}</span>
                     {count > 0 ? (
-                      <span className="tabular min-w-5 rounded-full bg-amber-500 px-1.5 py-0.5 text-center text-[10px] font-semibold leading-none text-white">
-                        {count > 99 ? "99+" : count}
+                      <span
+                        className="relative flex min-w-5 items-center justify-center"
+                        title={`${count} perlu tindakan`}
+                        aria-label={`${count} perlu tindakan`}
+                      >
+                        <span className="absolute inset-0 rounded-full bg-amber-400/60 motion-safe:animate-ping" aria-hidden />
+                        <span className="tabular relative min-w-5 rounded-full bg-amber-500 px-1.5 py-0.5 text-center text-[11px] font-bold leading-none text-white shadow-sm ring-2 ring-amber-100">
+                          {count > 99 ? "99+" : count}
+                        </span>
                       </span>
                     ) : null}
                   </Link>
@@ -116,7 +136,8 @@ function NavList({ variant, badges, onNavigate }: { variant: ShellVariant; badge
   );
 }
 
-function UserFooter({ user }: { user: ShellUser }) {
+/** showGuide: ikon panduan di kartu akun. Hanya untuk sidebar desktop; di HP ikonnya ada di top bar. */
+function UserFooter({ user, showGuide = false }: { user: ShellUser; showGuide?: boolean }) {
   const [leaving, setLeaving] = useState(false);
   const initials = user.name
     .split(/\s+/)
@@ -134,6 +155,7 @@ function UserFooter({ user }: { user: ShellUser }) {
             <p className="truncate text-sm font-medium text-slate-900">{user.name}</p>
             <p className="truncate text-xs text-slate-500">{user.email}</p>
           </div>
+          {showGuide ? <PanduanTrigger className="h-8 w-8 [&>svg]:h-4 [&>svg]:w-4" /> : null}
         </div>
         <button
           type="button"
@@ -153,7 +175,7 @@ function UserFooter({ user }: { user: ShellUser }) {
   );
 }
 
-export function Sidebar({ variant, user, badges, brand }: { variant: ShellVariant; user: ShellUser; badges: Record<string, number>; brand: BrandView }) {
+export function Sidebar({ variant, user, brand }: { variant: ShellVariant; user: ShellUser; brand: BrandView }) {
   const home = variant === "admin" ? "/admin" : "/dashboard";
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200/80 bg-[#f7f8fa] lg:flex">
@@ -164,14 +186,15 @@ export function Sidebar({ variant, user, badges, brand }: { variant: ShellVarian
         </span>
       </div>
       <div className="flex flex-1 flex-col overflow-y-auto py-4">
-        <NavList variant={variant} badges={badges} />
+        <NavList variant={variant} />
       </div>
-      <UserFooter user={user} />
+      <UserFooter user={user} showGuide />
     </aside>
   );
 }
 
-export function MobileNav({ variant, user, badges, brand }: { variant: ShellVariant; user: ShellUser; badges: Record<string, number>; brand: BrandView }) {
+export function MobileNav({ variant, user, brand }: { variant: ShellVariant; user: ShellUser; brand: BrandView }) {
+  const badges = useBadges();
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   useEffect(() => setOpen(false), [pathname]);
@@ -213,12 +236,18 @@ export function MobileNav({ variant, user, badges, brand }: { variant: ShellVari
             {totalBadges > 0 ? <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-amber-500" aria-hidden /> : null}
           </RadixDialog.Trigger>
         ) : (
-          <RadixDialog.Trigger
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white"
-            aria-label="Buka menu akun"
-          >
-            {initials}
-          </RadixDialog.Trigger>
+          <div className="flex items-center gap-2">
+            <PanduanTrigger />
+            <RadixDialog.Trigger
+              className="relative flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white"
+              aria-label={totalBadges > 0 ? "Buka menu akun (ada yang perlu dilengkapi)" : "Buka menu akun"}
+            >
+              {initials}
+              {totalBadges > 0 ? (
+                <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-amber-500 ring-2 ring-[#f4f6f8]" aria-hidden />
+              ) : null}
+            </RadixDialog.Trigger>
+          </div>
         )}
         <RadixDialog.Portal>
           <RadixDialog.Overlay className="fixed inset-0 z-40 bg-slate-900/40" />
@@ -242,7 +271,7 @@ export function MobileNav({ variant, user, badges, brand }: { variant: ShellVari
               </RadixDialog.Close>
             </div>
             <div className="flex flex-1 flex-col overflow-y-auto py-4">
-              <NavList variant={variant} badges={badges} onNavigate={() => setOpen(false)} />
+              <NavList variant={variant} onNavigate={() => setOpen(false)} />
             </div>
             <div className="pb-safe">
               <UserFooter user={user} />
@@ -256,9 +285,10 @@ export function MobileNav({ variant, user, badges, brand }: { variant: ShellVari
 }
 
 /** Tab bar bawah ala aplikasi untuk clipper di HP/tablet (< lg). */
-export function BottomNav({ variant, badges }: { variant: ShellVariant; badges: Record<string, number> }) {
+export function BottomNav({ variant }: { variant: ShellVariant }) {
   const pathname = usePathname();
-  const items = NAV[variant].flatMap((g) => g.items);
+  const badges = useBadges();
+  const items = NAV[variant].flatMap((g) => g.items).filter((i) => i.bottomNav !== false);
   return (
     <nav
       aria-label="Navigasi bawah"

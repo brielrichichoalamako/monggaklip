@@ -34,7 +34,7 @@ export default async function OnboardingPage() {
 
   return (
     <main className="app-canvas min-h-dvh">
-      <div className="mx-auto w-full max-w-xl px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:pt-12">
+      <div className="mx-auto w-full max-w-2xl px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:pt-12">
         <div className="mb-6 flex items-center gap-2.5 sm:mb-8">
           <LogoMark logoUrl={brand.logoUrl} />
           {!brand.logoUrl || brand.showName ? <span className="text-base font-semibold tracking-tight text-slate-900">{brand.name}</span> : null}
@@ -43,9 +43,6 @@ export default async function OnboardingPage() {
         <h1 className="text-balance text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
           Selamat datang, {user.name.split(" ")[0]}
         </h1>
-        <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-slate-500">
-          Tiga langkah singkat sebelum mulai menyetor video. Langkah yang dilewati bisa diisi nanti dari Pengaturan.
-        </p>
 
         <div className="mt-6">
           <OnboardingWizard
