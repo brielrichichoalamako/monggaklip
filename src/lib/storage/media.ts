@@ -14,7 +14,7 @@ import { RECEIPT_ALLOWED_MIME, RECEIPT_MAX_BYTES, RECEIPT_MAX_DIMENSION } from "
  */
 
 /** Di Vercel (disk sementara) media disimpan di Vercel Blob; lokal/Hostinger tetap pakai disk. */
-function useBlob(): boolean {
+function blobEnabled(): boolean {
   return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 }
 
@@ -105,7 +105,7 @@ export async function saveReceiptImage(input: Uint8Array, prefix: "receipts" | "
   const name = `${randomBytes(16).toString("hex")}.webp`;
   const objectKey = assertValidObjectKey(`${prefix}/${yyyy}/${mm}/${name}`);
 
-  if (useBlob()) {
+  if (blobEnabled()) {
     await blobPut(objectKey, processed.data, {
       access: "private",
       contentType: "image/webp",
@@ -141,7 +141,7 @@ export async function saveReceiptImage(input: Uint8Array, prefix: "receipts" | "
 }
 
 export async function readMedia(objectKey: string): Promise<Buffer> {
-  if (useBlob()) {
+  if (blobEnabled()) {
     const result = await blobGet(assertValidObjectKey(objectKey), { access: "private" });
     if (!result || result.statusCode !== 200) {
       throw new MediaValidationError("File media tidak ditemukan");
@@ -152,7 +152,7 @@ export async function readMedia(objectKey: string): Promise<Buffer> {
 }
 
 export async function deleteMedia(objectKey: string): Promise<void> {
-  if (useBlob()) {
+  if (blobEnabled()) {
     await blobDel(assertValidObjectKey(objectKey));
     return;
   }
