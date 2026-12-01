@@ -14,15 +14,20 @@ export const passwordSchema = z
   .regex(/[A-Za-z]/, "Password harus mengandung huruf")
   .regex(/[0-9]/, "Password harus mengandung angka");
 
+/** Teks bantuan password. Satu sumber dengan aturan di passwordSchema. */
+export const PASSWORD_HINT = "Minimal 8 karakter, berisi huruf dan angka.";
+
+/** Nomor WhatsApp wajib untuk semua akun clipper. Dipakai register, profil, dan lengkapi profil. */
+export const whatsappSchema = z
+  .string({ required_error: "Nomor WhatsApp wajib diisi" })
+  .trim()
+  .min(1, "Nomor WhatsApp wajib diisi")
+  .regex(/^(\+?62|0)8[0-9]{7,11}$/, "Nomor WhatsApp tidak valid. Contoh: 08123456789");
+
 export const registerSchema = z.object({
   name: z.string().trim().min(2, "Nama minimal 2 karakter").max(100),
   email: emailSchema,
-  whatsapp: z
-    .string()
-    .trim()
-    .regex(/^(\+?62|0)8[0-9]{7,11}$/, "Nomor WhatsApp tidak valid")
-    .optional()
-    .or(z.literal("").transform(() => undefined)),
+  whatsapp: whatsappSchema,
   password: passwordSchema,
 });
 export type RegisterInput = z.infer<typeof registerSchema>;

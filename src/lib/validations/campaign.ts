@@ -22,6 +22,18 @@ export const campaignBaseSchema = z.object({
     .trim()
     .url("URL sumber YouTube tidak valid")
     .refine((u) => /(youtube\.com|youtu\.be)/i.test(u), "Harus link YouTube"),
+  materialsUrl: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+    z
+      .string()
+      .trim()
+      .url("Link folder bahan tidak valid")
+      .max(1000)
+      .refine((u) => /^https:\/\//i.test(u), "Link bahan harus https")
+      .nullable()
+      .optional(),
+  ),
+  thumbnailKey: z.string().max(120).nullable().optional(),
   totalBudget: moneyField("Total budget").positive("Total budget harus lebih dari 0"),
   minViewsThreshold: z.coerce.number().int().min(0).max(1_000_000_000),
   maxEarnPerVideo: optionalNumber(z.coerce.number().nonnegative("Cap per video tidak boleh negatif")),

@@ -1,0 +1,31 @@
+import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
+import { Card, CardBody } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
+import { CampaignForm } from "@/components/admin/CampaignForm";
+import { EMPTY_CAMPAIGN } from "@/components/admin/campaign-form-values";
+import { requireRole } from "@/lib/auth/session";
+
+export const metadata = { title: "Kampanye baru" };
+
+export default async function NewCampaignPage() {
+  await requireRole("ADMIN");
+  return (
+    <>
+      <PageHeader
+        eyebrow={
+          <Link href="/admin/campaigns" className="inline-flex items-center gap-1 hover:text-slate-700">
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden /> Kampanye
+          </Link>
+        }
+        title="Kampanye baru"
+        description="Isi video sumber, budget, dan tarif CPM. Kampanye langsung aktif setelah dibuat."
+      />
+      <Card>
+        <CardBody className="p-4 sm:p-6">
+          <CampaignForm initial={EMPTY_CAMPAIGN} />
+        </CardBody>
+      </Card>
+    </>
+  );
+}

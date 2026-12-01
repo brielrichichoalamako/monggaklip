@@ -77,6 +77,53 @@ export function applyEarningCaps(params: {
   return roundMoney(capped);
 }
 
+/**
+ * Hitung satu pembacaan views dari awal sampai akhir: views yang dibayar, pendapatan mentah,
+ * dan pendapatan setelah dibatasi cap. SSOT: dipakai saat mencatat (applyViewUpdate) dan saat
+ * memperkirakan pendapatan untuk antrean persetujuan, sehingga angkanya selalu sama.
+ */
+export function computeViewEarnings(params: {
+  latestViews: number;
+  paidViews: number;
+  earnedSoFar: number;
+  cpmRate: number;
+  minViewsThreshold: number;
+  maxEarnPerVideo: number | null;
+  campaignTotalBudget: number;
+  campaignUsedBudget: number;
+  campaignActive: boolean;
+}): { billable: number; raw: Money; earnings: Money; paidDelta: number } {
+  const { latestViews, paidViews, cpmRate, campaignActive } = params;
+
+  const billable = computeBillableDelta({
+    latestViews,
+    paidViews,
+    minViewsThreshold: params.minViewsThreshold,
+  });
+  const raw = computeRawEarnings(billable, cpmRate);
+
+  const earnings = campaignActive
+    ? applyEarningCaps({
+        rawEarnings: raw,
+        earnedSoFar: params.earnedSoFar,
+        maxEarnPerVideo: params.maxEarnPerVideo,
+        campaignTotalBudget: params.campaignTotalBudget,
+        campaignUsedBudget: params.campaignUsedBudget,
+      })
+    : 0;
+
+  // Jika cap memotong pendapatan, hanya views yang setara dengan uang yang dibayar yang dianggap terpakai.
+  // Sisanya tetap "belum dibayar" dan bisa muncul lagi kalau budget ditambah.
+  let paidDelta = 0;
+  if (campaignActive) {
+    if (earnings >= raw) paidDelta = billable;
+    else if (cpmRate > 0) paidDelta = Math.min(billable, Math.floor((earnings * VIEWS_PER_CPM_UNIT) / cpmRate));
+    else paidDelta = billable;
+  }
+
+  return { billable, raw, earnings, paidDelta };
+}
+
 /** Apakah kampanye harus dijeda karena budget hampir habis. */
 export function shouldPauseForBudget(params: {
   totalBudget: number;

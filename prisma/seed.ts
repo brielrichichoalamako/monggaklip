@@ -37,6 +37,12 @@ async function main() {
     },
   });
 
+  // Pastikan selalu ada satu admin utama: jika belum ada, admin seed yang dipakai.
+  const primaryCount = await prisma.user.count({ where: { role: "ADMIN", isPrimaryAdmin: true } });
+  if (primaryCount === 0) {
+    await prisma.user.update({ where: { id: admin.id }, data: { isPrimaryAdmin: true } });
+  }
+
   await prisma.platformConfig.upsert({
     where: { id: "default" },
     update: {},
@@ -45,9 +51,9 @@ async function main() {
       minWithdrawAmount: 50000,
       adminTransferFee: 0,
       supportedPlatforms: JSON.stringify({
-        TIKTOK: { enabled: true, provider: "RAPIDAPI" },
-        INSTAGRAM: { enabled: true, provider: "RAPIDAPI" },
-        YOUTUBE: { enabled: true, provider: "YOUTUBE_DATA_API" },
+        TIKTOK: { enabled: true, provider: "APIFY" },
+        INSTAGRAM: { enabled: true, provider: "APIFY" },
+        YOUTUBE: { enabled: true, provider: "APIFY" },
       }),
       viewSyncMode: "HYBRID",
       verificationMode: "ADMIN_ONLY",

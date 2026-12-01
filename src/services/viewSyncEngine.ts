@@ -1,25 +1,17 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import {
-  BUDGET_AUTO_PAUSE_RATIO,
-  SYNC_BATCH_SIZE,
-  VIEWS_PER_CPM_UNIT,
-  type Platform,
-  type SnapshotSource,
-} from "@/lib/constants";import {
-  applyEarningCaps,
-  computeBillableDelta,
-  computeRawEarnings,
-  roundMoney,
-  shouldPauseForBudget,
-} from "@/lib/finance";
+import { SYNC_BATCH_SIZE, type Platform } from "@/lib/constants";
+import { formatIDR } from "@/lib/finance";
 import { decideScrape, getEffectiveQuotaUsed, type PolicyConfig } from "@/lib/scrapePolicy";
 import { getPlatformConfig } from "@/services/platformConfig";
-import { getScraperAdapter, ScraperError } from "@/services/scraper";
+import { getScraperAdapter, isPlatformScrapable, ScraperError } from "@/services/scraper";
+import { recordScrapedReading } from "@/services/viewReadings";
 
 /**
- * Mesin Delta Views. Satu-satunya tempat yang mengubah saldo, ledger, dan budget
- * sebagai hasil views. Dipanggil dari cron, tombol admin, dan input manual.
+ * Mesin sinkronisasi views. Memanggil scraper lalu menyerahkan hasilnya ke antrean persetujuan
+ * (services/viewReadings.ts). Mesin ini tidak pernah mengubah saldo, ledger, atau budget sendiri:
+ * uang baru bergerak setelah admin menyetujui, lewat services/viewUpdate.ts.
+ * Dipanggil dari cron dan tombol admin.
  */
 
 export type SyncSummary = {
@@ -27,6 +19,9 @@ export type SyncSummary = {
   finishedAt: string;
   attempted: number;
   scraped: number;
+  /** Hasil scraper yang masuk antrean persetujuan admin. */
+  queued: number;
+  queuedEarnings: number;
   cutoffMarked: number;
   failed: number;
   skipped: Record<string, number>;
@@ -36,6 +31,21 @@ export type SyncSummary = {
 
 // Kunci sederhana di dalam proses: mencegah cron dan tombol admin jalan bersamaan.
 let running = false;
+
+/** Berhenti mulai scrape baru mendekati batas ini, supaya cron Hostinger tetap di bawah 120 detik. */
+const SYNC_BUDGET_MS = 100_000;
+const MIN_REMAINING_MS = 50_000;
+
+/** Kuota dipotong sebelum panggilan API (konservatif: gagal pun tetap dihitung). */
+async function spendQuota(policy: PolicyConfig, now: Date): Promise<void> {
+  const used = getEffectiveQuotaUsed(policy, now) + 1;
+  policy.quotaUsedToday = used;
+  policy.quotaResetAt = now;
+  await prisma.platformConfig.update({
+    where: { id: "default" },
+    data: { quotaUsedToday: used, quotaResetAt: now },
+  });
+}
 
 export class SyncAlreadyRunningError extends Error {
   constructor() {
@@ -59,6 +69,8 @@ export async function runViewSync(options: {
     finishedAt: now.toISOString(),
     attempted: 0,
     scraped: 0,
+    queued: 0,
+    queuedEarnings: 0,
     cutoffMarked: 0,
     failed: 0,
     skipped: {},
@@ -67,6 +79,12 @@ export async function runViewSync(options: {
   };
 
   try {
+    // Kampanye yang melewati tanggal berakhir ditutup sebelum antrian diambil.
+    await prisma.campaign.updateMany({
+      where: { status: "ACTIVE", endDate: { lte: now } },
+      data: { status: "COMPLETED" },
+    });
+
     const cfg = await getPlatformConfig();
     const policy: PolicyConfig = {
       viewSyncMode: cfg.viewSyncMode,
@@ -86,26 +104,42 @@ export async function runViewSync(options: {
       },
     });
 
+    // Video yang hasilnya masih menunggu persetujuan atau ditahan tidak di-scrape lagi: hemat kuota dan biaya API.
+    const awaiting = await prisma.viewReading.findMany({
+      where: { status: { in: ["PENDING", "HELD"] }, submissionId: { in: candidates.map((c) => c.id) } },
+      select: { submissionId: true },
+    });
+    const awaitingIds = new Set(awaiting.map((r) => r.submissionId));
+
     const quotaStop = { hit: false };
+    const budgetEndsAt = now.getTime() + SYNC_BUDGET_MS;
+    const scrapable = new Map<Platform, boolean>();
 
     for (const sub of candidates) {
       if (summary.attempted >= batchSize || quotaStop.hit) break;
+      if (budgetEndsAt - Date.now() < MIN_REMAINING_MS) break;
 
       const platform = sub.platform as Platform;
       const campaign = sub.campaign;
 
-      // Cutoff TIME_LIMIT: cek dulu, tanpa memanggil API sama sekali.
-      if (
+      // Masa hitung views: otomatis sampai tanggal berakhir kampanye, atau sampai hari cutoff lama.
+      const endedByDate = campaign.endDate != null && now.getTime() > campaign.endDate.getTime();
+      const endedByDays =
         campaign.cutoffMode === "TIME_LIMIT" &&
         campaign.cutoffDays &&
         sub.publishedAt &&
-        now.getTime() > sub.publishedAt.getTime() + campaign.cutoffDays * 24 * 60 * 60 * 1000
-      ) {
+        now.getTime() > sub.publishedAt.getTime() + campaign.cutoffDays * 24 * 60 * 60 * 1000;
+      if (endedByDate || endedByDays) {
         await prisma.clipSubmission.update({
           where: { id: sub.id },
           data: { status: "CUTOFF_REACHED" },
         });
         summary.cutoffMarked += 1;
+        continue;
+      }
+
+      if (awaitingIds.has(sub.id)) {
+        summary.skipped.PENDING_APPROVAL = (summary.skipped.PENDING_APPROVAL ?? 0) + 1;
         continue;
       }
 
@@ -132,7 +166,13 @@ export async function runViewSync(options: {
         continue;
       }
 
-      // Adapter dicek SEBELUM kuota dipotong. Platform tanpa provider tidak memakan kuota.
+      // Kredensial dicek SEBELUM kuota dipotong. Platform tanpa token tidak memakan kuota.
+      if (!scrapable.has(platform)) scrapable.set(platform, await isPlatformScrapable(platform));
+      if (!scrapable.get(platform)) {
+        summary.skipped.NOT_CONFIGURED = (summary.skipped.NOT_CONFIGURED ?? 0) + 1;
+        continue;
+      }
+
       let adapter;
       try {
         adapter = getScraperAdapter(platform);
@@ -141,32 +181,38 @@ export async function runViewSync(options: {
         continue;
       }
 
-      // Kuota dipotong sebelum panggilan API (konservatif: gagal pun tetap dihitung).
-      const used = getEffectiveQuotaUsed(policy, now) + 1;
-      policy.quotaUsedToday = used;
-      policy.quotaResetAt = now;
-      await prisma.platformConfig.update({
-        where: { id: "default" },
-        data: { quotaUsedToday: used, quotaResetAt: now },
-      });
+      await spendQuota(policy, now);
 
       summary.attempted += 1;
 
       try {
-        const reading = await adapter.fetchViews(sub.videoPlatformId);
-        await applyViewUpdate({
-          submissionId: sub.id,
-          latestViews: reading.views,
-          source: "AUTO_SCRAPER",
-          now,
+        const reading = await adapter.fetchViews({
+          videoPlatformId: sub.videoPlatformId,
+          videoUrl: sub.videoUrl,
         });
+        const outcome = await recordScrapedReading(sub.id, reading.views);
+
+        // Tandai lastScrapedAt agar submission ini berputar ke belakang antrian.
+        await prisma.clipSubmission.update({ where: { id: sub.id }, data: { lastScrapedAt: now } });
+
+        let note: string | undefined;
+        if (outcome.kind === "QUEUED") {
+          summary.queued += 1;
+          summary.queuedEarnings += outcome.earnings;
+          note = `QUEUED: ${reading.views} views, menunggu persetujuan admin (perkiraan ${formatIDR(outcome.earnings)})`;
+        } else if (outcome.kind === "UNCHANGED") {
+          note = `UNCHANGED: ${outcome.note ?? "Views belum berubah dari catatan terakhir"}`;
+        }
         await prisma.scrapeLog.create({
-          data: { kind: "VIEW_SYNC", platform, targetId: sub.id, success: true, quotaCost: 1 },
+          data: { kind: "VIEW_SYNC", platform, targetId: sub.id, success: true, quotaCost: 1, errorMessage: note?.slice(0, 1000) ?? null },
         });
         summary.scraped += 1;
       } catch (err) {
         summary.failed += 1;
-        const message = err instanceof ScraperError ? `${err.code}: ${err.message}` : "UNEXPECTED_ERROR";
+        const message =
+          err instanceof ScraperError
+            ? `${err.code}: ${err.message}`
+            : `UNEXPECTED_ERROR: ${err instanceof Error ? err.message : "kesalahan tidak dikenal"}`;
         // Tandai lastScrapedAt agar submission ini berputar ke belakang antrian, bukan diulang terus.
         await prisma.clipSubmission.update({ where: { id: sub.id }, data: { lastScrapedAt: now } });
         await prisma.scrapeLog.create({
@@ -185,137 +231,208 @@ export async function runViewSync(options: {
   }
 }
 
-export type ViewUpdateInput = {
-  submissionId: string;
-  latestViews: number;
-  source: SnapshotSource;
-  now?: Date;
-};
+export type SubmitCheckResult =
+  | { checked: true; views: number }
+  | { checked: false; reason: string };
 
 /**
- * Terapkan satu pembacaan views ke submission. Seluruh perubahan dilakukan dalam satu transaksi:
- * snapshot, ledger, submission, dan budget kampanye. Baris dikunci dengan FOR UPDATE agar dua
- * proses tidak membayar views yang sama dua kali.
+ * Cek awal saat clipper menyetor video. Jika admin memakai sinkronisasi otomatis (bukan "Manual saja"),
+ * scraper langsung dijalankan sekali supaya admin melihat views dan keabsahan video saat mereview.
+ *
+ * Hasilnya hanya disimpan di previewViews. Tidak menyentuh currentViews, saldo, ledger, atau budget,
+ * jadi tidak ada uang yang bergerak sebelum admin menyetujui. Tidak pernah melempar error:
+ * kegagalan hanya dicatat di log scraper, dan setoran tetap menunggu review seperti biasa.
  */
-export async function applyViewUpdate(input: ViewUpdateInput) {
-  const now = input.now ?? new Date();
+export async function checkSubmissionOnSubmit(submissionId: string): Promise<SubmitCheckResult> {
+  const now = new Date();
+  const skip = (reason: string): SubmitCheckResult => ({ checked: false, reason });
 
-  return prisma.$transaction(async (tx) => {
-    const sub = await tx.clipSubmission.findUnique({ where: { id: input.submissionId }, select: { id: true, campaignId: true } });
-    if (!sub) throw new Error("Submission tidak ditemukan");
-
-    // Kunci baris kampanye dulu (urutan tetap: campaign lalu submission untuk menghindari deadlock).
-    await tx.$queryRaw`SELECT id FROM Campaign WHERE id = ${sub.campaignId} FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM ClipSubmission WHERE id = ${input.submissionId} FOR UPDATE`;
-
-    const submission = await tx.clipSubmission.findUniqueOrThrow({
-      where: { id: input.submissionId },
-      include: { campaign: true },
+  try {
+    const sub = await prisma.clipSubmission.findUnique({
+      where: { id: submissionId },
+      include: { campaign: { select: { status: true } } },
     });
+    if (!sub) return skip("NOT_FOUND");
 
-    if (submission.status !== "APPROVED") {
-      throw new Error("Views hanya bisa dicatat untuk submission yang sudah disetujui");
-    }
-
-    const campaign = submission.campaign;
-    const platform = submission.platform as Platform;
-    const rate = await tx.campaignPlatformRate.findUnique({
-      where: { campaignId_platform: { campaignId: campaign.id, platform } },
-    });
-    if (!rate || !rate.isEnabled) throw new Error("Platform tidak aktif untuk kampanye ini");
-
-    if (input.source === "ADMIN_MANUAL" && input.latestViews < submission.currentViews) {
-      throw new Error(`Views baru (${input.latestViews}) lebih kecil dari views tercatat (${submission.currentViews})`);
-    }
-
-    const latestViews = Math.max(0, Math.floor(input.latestViews));
-    const cpm = Number(rate.cpmRate);
-    const paidViews = submission.paidViews;
-    const campaignActive = campaign.status === "ACTIVE";
-
-    const billable = computeBillableDelta({
-      latestViews,
-      paidViews,
-      minViewsThreshold: campaign.minViewsThreshold,
-    });
-    const raw = computeRawEarnings(billable, cpm);
-
-    const capped = campaignActive
-      ? applyEarningCaps({
-          rawEarnings: raw,
-          earnedSoFar: Number(submission.totalEarned),
-          maxEarnPerVideo: campaign.maxEarnPerVideo === null ? null : Number(campaign.maxEarnPerVideo),
-          campaignTotalBudget: Number(campaign.totalBudget),
-          campaignUsedBudget: Number(campaign.usedBudget),
-        })
-      : 0;
-
-    // Jika cap memotong pendapatan, hanya views yang setara dengan uang yang dibayar yang dianggap terpakai.
-    // Sisanya tetap "belum dibayar" dan bisa muncul lagi kalau budget ditambah.
-    let paidDelta = 0;
-    if (campaignActive) {
-      if (capped >= raw) paidDelta = billable;
-      else if (cpm > 0) paidDelta = Math.min(billable, Math.floor((capped * VIEWS_PER_CPM_UNIT) / cpm));
-      else paidDelta = billable;
-    }
-
-    await tx.viewSnapshot.create({
-      data: {
-        submissionId: submission.id,
-        recordedViews: latestViews,
-        deltaViews: paidDelta,
-        calculatedEarnings: capped,
-        cpmApplied: cpm,
-        source: input.source,
-      },
-    });
-
-    if (capped > 0) {
-      await tx.walletLedger.create({
-        data: {
-          userId: submission.clipperId,
-          type: "EARNING_CREDIT",
-          amount: capped,
-          referenceId: submission.id,
-          description: `Views +${paidDelta.toLocaleString("id-ID")} @ ${cpm}/1.000`,
-        },
-      });
-    }
-
-    const newTotalEarned = roundMoney(Number(submission.totalEarned) + capped);
-    await tx.clipSubmission.update({
-      where: { id: submission.id },
-      data: {
-        currentViews: latestViews,
-        paidViews: paidViews + paidDelta,
-        totalEarned: newTotalEarned,
-        lastScrapedAt: input.source === "AUTO_SCRAPER" ? now : submission.lastScrapedAt,
-      },
-    });
-
-    let budgetPauseTriggered = false;
-    if (capped > 0) {
-      const newUsed = roundMoney(Number(campaign.usedBudget) + capped);
-      // Auto-pause saat terpakai >= 95% budget (lihat BUDGET_AUTO_PAUSE_RATIO di constants).
-      budgetPauseTriggered =
-        campaignActive && shouldPauseForBudget({ totalBudget: Number(campaign.totalBudget), usedBudget: newUsed });
-
-      await tx.campaign.update({
-        where: { id: campaign.id },
-        data: {
-          usedBudget: newUsed,
-          ...(budgetPauseTriggered ? { status: "PAUSED_BUDGET" } : {}),
-        },
-      });
-    }
-
-    return {
-      latestViews,
-      billable,
-      paidDelta,
-      earnings: capped,
-      budgetPauseTriggered,
-      budgetPauseRatio: BUDGET_AUTO_PAUSE_RATIO,
+    const platform = sub.platform as Platform;
+    const cfg = await getPlatformConfig();
+    const policy: PolicyConfig = {
+      viewSyncMode: cfg.viewSyncMode,
+      dailyScrapeQuota: cfg.row.dailyScrapeQuota,
+      scrapeIntervalHours: cfg.row.scrapeIntervalHours,
+      quotaUsedToday: cfg.row.quotaUsedToday,
+      quotaResetAt: cfg.row.quotaResetAt,
     };
-  });
+
+    const decision = decideScrape({
+      platform,
+      config: policy,
+      overrides: cfg.overrides,
+      submission: { status: sub.status, lastScrapedAt: sub.lastScrapedAt },
+      campaignStatus: sub.campaign.status,
+      cutoffReached: false,
+      triggeredByAdmin: false,
+      initialCheck: true,
+      now,
+    });
+    if (!decision.allowed) return skip(decision.reason);
+
+    // Kredensial dicek sebelum kuota dipotong, sama seperti sinkronisasi terjadwal.
+    if (!(await isPlatformScrapable(platform))) return skip("NOT_CONFIGURED");
+
+    let adapter;
+    try {
+      adapter = getScraperAdapter(platform);
+    } catch {
+      return skip("NOT_CONFIGURED");
+    }
+
+    await spendQuota(policy, now);
+
+    try {
+      const reading = await adapter.fetchViews({ videoPlatformId: sub.videoPlatformId, videoUrl: sub.videoUrl });
+      const views = Math.max(0, Math.floor(reading.views));
+      await prisma.clipSubmission.update({
+        where: { id: sub.id },
+        data: { previewViews: views, previewCheckedAt: now },
+      });
+      await prisma.scrapeLog.create({
+        data: {
+          kind: "VIEW_SYNC",
+          platform,
+          targetId: sub.id,
+          success: true,
+          quotaCost: 1,
+          errorMessage: `SUBMIT_CHECK: ${views} views saat disetor (belum dibayar, menunggu review admin)`,
+        },
+      });
+      return { checked: true, views };
+    } catch (err) {
+      const message =
+        err instanceof ScraperError
+          ? `${err.code}: ${err.message}`
+          : `UNEXPECTED_ERROR: ${err instanceof Error ? err.message : "kesalahan tidak dikenal"}`;
+      await prisma.clipSubmission.update({ where: { id: sub.id }, data: { previewCheckedAt: now } });
+      await prisma.scrapeLog.create({
+        data: { kind: "VIEW_SYNC", platform, targetId: sub.id, success: false, quotaCost: 1, errorMessage: message.slice(0, 1000) },
+      });
+      return skip(err instanceof ScraperError ? err.code : "UNEXPECTED_ERROR");
+    }
+  } catch (err) {
+    console.error("[submit-check] gagal", err);
+    return skip("UNEXPECTED_ERROR");
+  }
+}
+
+export type ApproveScrapeResult =
+  | { scraped: true; outcome: "APPLIED" | "QUEUED" | "UNCHANGED"; views: number }
+  | { scraped: false; reason: string };
+
+/**
+ * Dipanggil setelah admin menyetujui setoran. Langsung mengambil views sekali (tanpa menunggu cron), supaya
+ * pembacaannya langsung masuk ke antrean "Verifikasi views" atau dicatat jika nilainya nol.
+ * Kebijakan sinkronisasi tetap berlaku (mode MANUAL tidak mengambil otomatis, kuota dan kredensial dicek),
+ * hanya jeda interval yang dilewati. Tidak pernah melempar error: kegagalan dicatat di log scraper.
+ */
+export async function scrapeOnApprove(submissionId: string): Promise<ApproveScrapeResult> {
+  const now = new Date();
+  // Setiap alasan dilewati dicatat di log, supaya admin bisa melihat kenapa views belum dihitung.
+  let logPlatform: Platform | null = null;
+  const skip = async (reason: string): Promise<ApproveScrapeResult> => {
+    if (logPlatform) {
+      await prisma.scrapeLog
+        .create({
+          data: {
+            kind: "VIEW_SYNC",
+            platform: logPlatform,
+            targetId: submissionId,
+            success: false,
+            quotaCost: 0,
+            errorMessage: `APPROVE_CHECK DILEWATI: ${reason}`,
+          },
+        })
+        .catch(() => undefined);
+    }
+    return { scraped: false, reason };
+  };
+
+  try {
+    const sub = await prisma.clipSubmission.findUnique({
+      where: { id: submissionId },
+      include: { campaign: { include: { platformRates: true } } },
+    });
+    if (!sub) return await skip("NOT_FOUND");
+
+    const platform = sub.platform as Platform;
+    logPlatform = platform;
+    const cfg = await getPlatformConfig();
+    const policy: PolicyConfig = {
+      viewSyncMode: cfg.viewSyncMode,
+      dailyScrapeQuota: cfg.row.dailyScrapeQuota,
+      scrapeIntervalHours: cfg.row.scrapeIntervalHours,
+      quotaUsedToday: cfg.row.quotaUsedToday,
+      quotaResetAt: cfg.row.quotaResetAt,
+    };
+
+    const decision = decideScrape({
+      platform,
+      config: policy,
+      overrides: cfg.overrides,
+      submission: { status: sub.status, lastScrapedAt: sub.lastScrapedAt },
+      campaignStatus: sub.campaign.status,
+      cutoffReached: false,
+      triggeredByAdmin: true,
+      now,
+    });
+    if (!decision.allowed) return await skip(decision.reason);
+
+    const rate = sub.campaign.platformRates.find((r) => r.platform === platform && r.isEnabled);
+    if (!rate) return await skip("NO_RATE");
+
+    const awaiting = await prisma.viewReading.findFirst({
+      where: { submissionId, status: { in: ["PENDING", "HELD"] } },
+      select: { id: true },
+    });
+    if (awaiting) return await skip("PENDING_APPROVAL");
+
+    if (!(await isPlatformScrapable(platform))) return await skip("NOT_CONFIGURED");
+
+    let adapter;
+    try {
+      adapter = getScraperAdapter(platform);
+    } catch {
+      return await skip("NOT_CONFIGURED");
+    }
+
+    await spendQuota(policy, now);
+
+    try {
+      const reading = await adapter.fetchViews({ videoPlatformId: sub.videoPlatformId, videoUrl: sub.videoUrl });
+      const outcome = await recordScrapedReading(sub.id, reading.views);
+      await prisma.clipSubmission.update({ where: { id: sub.id }, data: { lastScrapedAt: now } });
+
+      const note =
+        outcome.kind === "QUEUED"
+          ? `APPROVE_CHECK: ${reading.views} views, menunggu verifikasi (perkiraan ${formatIDR(outcome.earnings)})`
+          : outcome.kind === "UNCHANGED"
+            ? `APPROVE_CHECK: ${outcome.note ?? "views belum berubah dari catatan terakhir"}`
+            : `APPROVE_CHECK: ${reading.views} views, dicatat`;
+      await prisma.scrapeLog.create({
+        data: { kind: "VIEW_SYNC", platform, targetId: sub.id, success: true, quotaCost: 1, errorMessage: note.slice(0, 1000) },
+      });
+      return { scraped: true, outcome: outcome.kind, views: reading.views };
+    } catch (err) {
+      const message =
+        err instanceof ScraperError
+          ? `${err.code}: ${err.message}`
+          : `UNEXPECTED_ERROR: ${err instanceof Error ? err.message : "kesalahan tidak dikenal"}`;
+      await prisma.scrapeLog.create({
+        data: { kind: "VIEW_SYNC", platform, targetId: sub.id, success: false, quotaCost: 1, errorMessage: `APPROVE_CHECK ${message}`.slice(0, 1000) },
+      });
+      return await skip(err instanceof ScraperError ? err.code : "UNEXPECTED_ERROR");
+    }
+  } catch (err) {
+    console.error("[approve-check] gagal", err);
+    return await skip("UNEXPECTED_ERROR");
+  }
 }

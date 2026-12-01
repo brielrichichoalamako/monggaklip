@@ -32,7 +32,7 @@ export async function registerUser(input: RegisterInput): Promise<void> {
     data: {
       name: input.name,
       email: input.email,
-      whatsapp: input.whatsapp ?? null,
+      whatsapp: input.whatsapp,
       passwordHash,
       role: "CLIPPER",
       isActive: true,
@@ -96,8 +96,9 @@ export async function resendVerification(email: string): Promise<void> {
 
 export async function requestPasswordReset(email: string): Promise<void> {
   const user = await prisma.user.findUnique({ where: { email } });
-  // Akun Google-only tidak punya password untuk di-reset.
-  if (!user || !user.passwordHash || !user.isActive) return;
+  // Akun Google-only boleh memakai alur ini untuk membuat password pertama,
+  // sehingga bisa masuk lewat Google maupun form email + password.
+  if (!user || !user.isActive) return;
 
   await prisma.passwordResetToken.updateMany({
     where: { userId: user.id, usedAt: null },

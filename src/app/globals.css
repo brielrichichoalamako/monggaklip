@@ -4,10 +4,127 @@
 
 @layer base {
   html {
+    scroll-padding-top: 5rem;
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Mobile-first: jangan biarkan konten panjang memicu scroll horizontal halaman. */
+  body {
+    overflow-x: clip;
   }
   body {
     @apply bg-slate-50 text-slate-900 antialiased;
+  }
+}
+
+/* Input minimal 16px di HP agar iOS Safari tidak zoom otomatis saat fokus. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Safe-area untuk perangkat dengan notch / home indicator. */
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+}
+
+@layer components {
+  /* Scroll horizontal ala carousel (snap), scrollbar disembunyikan. */
+  .snap-row {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .snap-row::-webkit-scrollbar,
+  .scroll-row::-webkit-scrollbar {
+    display: none;
+  }
+  .snap-row > * {
+    scroll-snap-align: center;
+  }
+  /* Baris yang bisa digeser horizontal tanpa snap (tab filter). */
+  .scroll-row {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* Kanvas bersama dashboard admin dan clipper. */
+.app-canvas {
+  background-color: #f4f6f8;
+  background-image: radial-gradient(720px 240px at 100% 0%, rgb(219 234 254 / 0.45), transparent 70%);
+}
+
+/* Skeleton: placeholder berkilau yang meniru bentuk konten saat data dimuat. */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: rgb(226 232 240);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.7), transparent);
+  animation: skeleton-sheen 1.4s ease-in-out infinite;
+}
+
+/* Tombol yang sedang memproses: kilau melintas, tanpa spinner. */
+.btn-sheen {
+  position: relative;
+  overflow: hidden;
+}
+.btn-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
+  animation: skeleton-sheen 1.2s ease-in-out infinite;
+}
+.btn-sheen-dark::after {
+  background-image: linear-gradient(90deg, transparent, rgb(100 116 139 / 0.18), transparent);
+}
+
+@keyframes skeleton-sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes top-loader {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+.top-loader-bar {
+  animation: top-loader 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after,
+  .btn-sheen::after {
+    animation: none;
+  }
+  .top-loader-bar {
+    animation: none;
+    width: 100%;
   }
 }
 

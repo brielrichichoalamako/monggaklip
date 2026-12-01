@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { jsonError, jsonOk } from "@/lib/http";
-import { optionalEnv } from "@/lib/env";
+import { getSecret } from "@/lib/integrationSecrets";
 import { runViewSync, SyncAlreadyRunningError } from "@/services/viewSyncEngine";
 
 export const runtime = "nodejs";
@@ -20,8 +20,8 @@ function secretMatches(provided: string | null, expected: string): boolean {
  * Setiap panggilan memproses satu batch kecil agar tetap di bawah batas 120 detik per request.
  */
 async function handle(request: Request) {
-  const expected = optionalEnv("CRON_SECRET");
-  if (!expected) return jsonError(503, "CRON_SECRET belum diisi di .env");
+  const expected = await getSecret("CRON_SECRET");
+  if (!expected) return jsonError(503, "CRON_SECRET belum diisi");
 
   const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null;
   const provided = request.headers.get("x-cron-secret") ?? bearer;

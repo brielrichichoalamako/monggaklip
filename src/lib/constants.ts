@@ -34,8 +34,77 @@ export type ViewSyncMode = (typeof VIEW_SYNC_MODES)[number];
 export const VERIFICATION_MODES = ["AUTO", "ADMIN_ONLY"] as const;
 export type VerificationMode = (typeof VERIFICATION_MODES)[number];
 
-export const SCRAPE_PROVIDERS = ["YOUTUBE_DATA_API", "RAPIDAPI", "APIFY"] as const;
+/** Satu sumber data: Apify. Nilai lama tetap ada agar data yang tersimpan masih terbaca lalu diselaraskan ke APIFY. */
+export const SCRAPE_PROVIDERS = ["APIFY", "YOUTUBE_DATA_API", "RAPIDAPI"] as const;
 export type ScrapeProvider = (typeof SCRAPE_PROVIDERS)[number];
+
+/** Actor Apify untuk views. Ketiga platform memakai satu token APIFY_TOKEN. */
+export const TIKTOK_APIFY_ACTOR = "clockworks/tiktok-scraper";
+export const INSTAGRAM_APIFY_ACTOR = "apify/instagram-scraper";
+export const YOUTUBE_APIFY_ACTOR = "streamers/youtube-scraper";
+
+export const SCRAPER_SOURCE_LABELS: Record<Platform, string> = {
+  TIKTOK: `Apify · ${TIKTOK_APIFY_ACTOR}`,
+  INSTAGRAM: `Apify · ${INSTAGRAM_APIFY_ACTOR}`,
+  YOUTUBE: `Apify · ${YOUTUBE_APIFY_ACTOR}`,
+};
+
+// ---------- Persetujuan views hasil scraper ----------
+
+/** HELD = ditahan admin: tidak bisa disetujui dan tidak di-scrape ulang sampai dilanjutkan. */
+export const VIEW_READING_STATUSES = ["PENDING", "HELD", "APPROVED", "REJECTED", "EXPIRED"] as const;
+export type ViewReadingStatus = (typeof VIEW_READING_STATUSES)[number];
+
+export const READING_RECOMMENDATIONS = ["APPROVE", "CHECK"] as const;
+export type ReadingRecommendation = (typeof READING_RECOMMENDATIONS)[number];
+
+export const READING_FLAGS = ["FIRST_READING_LARGE", "BIG_JUMP", "HIGH_PAYOUT", "BUDGET_NEAR_LIMIT", "CAPPED"] as const;
+export type ReadingFlag = (typeof READING_FLAGS)[number];
+
+/** `warn` = admin sebaiknya cek video dulu. `info` = hanya keterangan. */
+export const READING_FLAG_INFO: Record<ReadingFlag, { label: string; hint: string; level: "warn" | "info" }> = {
+  FIRST_READING_LARGE: {
+    label: "Pembacaan pertama besar",
+    hint: "Ini pembacaan pertama dan seluruh views lama ikut dibayar. Pastikan video diunggah untuk kampanye ini, bukan video lama yang sudah ramai.",
+    level: "warn",
+  },
+  BIG_JUMP: {
+    label: "Lonjakan views",
+    hint: "Views naik tajam dibanding catatan sebelumnya. Buka video dan cek angkanya wajar, bukan hasil iklan atau views palsu.",
+    level: "warn",
+  },
+  HIGH_PAYOUT: {
+    label: "Pendapatan besar",
+    hint: "Nilai yang akan masuk ke saldo clipper cukup besar. Cek angka views dan tarif CPM sebelum menyetujui.",
+    level: "warn",
+  },
+  BUDGET_NEAR_LIMIT: {
+    label: "Budget hampir habis",
+    hint: "Jika disetujui, pemakaian budget kampanye mencapai batas jeda otomatis dan kampanye akan dijeda.",
+    level: "warn",
+  },
+  CAPPED: {
+    label: "Dipotong batas",
+    hint: "Pendapatan dipotong oleh batas maksimal per video atau sisa budget kampanye. Sisa views tetap tercatat belum dibayar.",
+    level: "info",
+  },
+};
+
+export const READING_RECOMMENDATION_LABELS: Record<ReadingRecommendation, string> = {
+  APPROVE: "Aman disetujui",
+  CHECK: "Periksa dulu",
+};
+
+export const READING_REVIEW_THRESHOLDS = {
+  /** Pendapatan satu pembacaan yang mulai ditandai "Pendapatan besar" (Rupiah). */
+  highPayout: 1_000_000,
+  /** Views yang dibayar pada pembayaran pertama yang ditandai "Pembacaan pertama besar". */
+  firstReadingViews: 50_000,
+  /** Views naik minimal sekian kali lipat dari catatan sebelumnya... */
+  jumpRatio: 3,
+  /** ...dan selisihnya minimal sekian views, supaya video kecil tidak ikut ditandai. */
+  jumpMinDelta: 10_000,
+} as const;
 
 export const BANK_NAMES = ["BCA", "BRI", "BNI", "Mandiri", "CIMB Niaga", "Permata", "DANA", "GoPay", "OVO", "ShopeePay"] as const;
 

@@ -17,6 +17,15 @@ export const submissionReviewSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
+/** Body untuk /api/admin/submissions/[id]/review (id dari URL). */
+export const submissionReviewBodySchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("APPROVE") }),
+  z.object({
+    action: z.literal("REJECT"),
+    rejectionReason: z.string().trim().min(3, "Isi alasan penolakan").max(500),
+  }),
+]);
+
 export const manualViewsSchema = z.object({
   submissionId: z.string().min(1),
   recordedViews: z.coerce.number().int().min(0).max(10_000_000_000),

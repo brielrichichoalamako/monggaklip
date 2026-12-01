@@ -30,4 +30,17 @@ export const payoutReviewSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
+/** Body untuk /api/admin/payouts/[id]/review (id dari URL). */
+export const payoutReviewBodySchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("APPROVE_PAID"),
+    receiptObjectKey: z.string().min(1, "Upload bukti transfer dulu"),
+    adminNotes: z.string().trim().max(500).optional(),
+  }),
+  z.object({
+    action: z.literal("REJECT"),
+    adminNotes: z.string().trim().min(3, "Isi alasan penolakan").max(500),
+  }),
+]);
+
 export const payoutStatusFilterSchema = z.enum(PAYOUT_STATUSES);

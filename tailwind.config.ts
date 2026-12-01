@@ -8,9 +8,25 @@ const config: Config = {
     "./src/**/*.{js,ts,jsx,tsx,mdx}",
     "./node_modules/@tremor/**/*.{js,ts,jsx,tsx}",
   ],
+  // Tremor membentuk class warna chart secara dinamis (fill-blue-500, stroke-emerald-500, ...),
+  // jadi harus di-safelist agar tidak terbuang saat build.
+  safelist: [
+    {
+      pattern: /^(bg|text|border|ring|stroke|fill)-(slate|blue|emerald|violet|amber|red|cyan|indigo|rose)-(100|200|300|400|500|600|700)$/,
+    },
+  ],
   theme: {
     transparent: "transparent",
     current: "currentColor",
+    // Mobile-first: `xs` untuk HP lebar (>= 400px); sisanya bawaan Tailwind.
+    screens: {
+      xs: "400px",
+      sm: "640px",
+      md: "768px",
+      lg: "1024px",
+      xl: "1280px",
+      "2xl": "1536px",
+    },
     extend: {
       fontFamily: {
         // Font sistem: tidak ada request ke Google Fonts saat build (aman untuk Hostinger).
@@ -47,12 +63,23 @@ const config: Config = {
         },
       },
       boxShadow: {
-        "tremor-input": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
-        "tremor-card": "0 1px 3px 0 rgb(0 0 0 / 0.06), 0 1px 2px -1px rgb(0 0 0 / 0.06)",
+        "tremor-input": "0 1px 2px 0 rgb(15 23 42 / 0.04)",
+        "tremor-card": "0 1px 2px 0 rgb(15 23 42 / 0.04)",
+        "tremor-dropdown": "0 8px 24px -12px rgb(15 23 42 / 0.18), 0 2px 6px -2px rgb(15 23 42 / 0.06)",
+      },
+      keyframes: {
+        float: {
+          "0%, 100%": { transform: "translateY(0)" },
+          "50%": { transform: "translateY(-8px)" },
+        },
+      },
+      animation: {
+        float: "float 6s ease-in-out infinite",
+        "float-slow": "float 8s ease-in-out infinite",
       },
       borderRadius: {
-        "tremor-small": "0.375rem",
-        "tremor-default": "0.5rem",
+        "tremor-small": "0.5rem",
+        "tremor-default": "0.75rem",
         "tremor-full": "9999px",
       },
       fontSize: {

@@ -62,18 +62,24 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const name = (typeof profile?.name === "string" && profile.name) || user.name || email.split("@")[0] || "Pengguna";
       const image = typeof profile?.picture === "string" ? profile.picture : user.image ?? null;
 
-      const existing = await prisma.user.findFirst({
-        where: { OR: [{ googleId }, { email }] },
-      });
+      // Prioritaskan akun yang sudah tertaut ke Google ini; jika belum ada, padankan lewat email
+      // sehingga satu orang bisa masuk lewat Google maupun form email + password.
+      const existing =
+        (await prisma.user.findUnique({ where: { googleId } })) ?? (await prisma.user.findUnique({ where: { email } }));
 
       if (existing) {
         if (!existing.isActive) return false;
+        // Akun form yang emailnya belum diverifikasi bisa saja dibuat orang lain dengan email ini
+        // (pre-hijacking). Saat pemilik sah masuk lewat Google, buang password lama itu; pemilik bisa
+        // membuat password sendiri lewat "Lupa password".
+        const dropUnverifiedPassword = !existing.emailVerified && Boolean(existing.passwordHash);
         const updated = await prisma.user.update({
           where: { id: existing.id },
           data: {
             googleId: existing.googleId ?? googleId,
             emailVerified: existing.emailVerified ?? new Date(),
             image: existing.image ?? image,
+            ...(dropUnverifiedPassword ? { passwordHash: null } : {}),
           },
         });
         user.id = updated.id;

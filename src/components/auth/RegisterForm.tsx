@@ -1,14 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { registerSchema, type RegisterInput } from "@/lib/validations/auth";
 import { postJson } from "@/lib/client/api";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { FieldError, FormAlert } from "@/components/auth/AuthCard";
+import { AuthDivider, AuthLink, FormAlert } from "@/components/auth/authKit";
+import { AuthButton, AuthField, GoogleButton } from "@/components/auth/AuthControls";
 
 export function RegisterForm() {
   const [message, setMessage] = useState<string | null>(null);
@@ -41,54 +39,38 @@ export function RegisterForm() {
     return (
       <div className="space-y-4">
         <FormAlert tone="success" message={message} />
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-slate-300">
           Setelah email diverifikasi, Anda bisa masuk dengan email dan password tadi.
         </p>
-        <Link href="/login" className="block text-center text-sm font-medium text-blue-600 hover:underline">
+        <AuthLink href="/login" className="block text-center text-sm">
           Ke halaman masuk
-        </Link>
+        </AuthLink>
       </div>
     );
   }
 
   return (
-    <form className="space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
-      <div>
-        <label htmlFor="name" className="mb-1 block text-sm font-medium text-slate-700">Nama lengkap</label>
-        <Input id="name" autoComplete="name" {...register("name")} />
-        <FieldError message={errors.name?.message} />
-      </div>
+    <div>
+      <form className="space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
+        <AuthField field="name" error={errors.name?.message} {...register("name")} />
+        <AuthField field="email" error={errors.email?.message} {...register("email")} />
+        <AuthField field="whatsapp" error={errors.whatsapp?.message} {...register("whatsapp")} />
+        <AuthField field="newPassword" error={errors.password?.message} {...register("password")} />
 
-      <div>
-        <label htmlFor="email" className="mb-1 block text-sm font-medium text-slate-700">Email</label>
-        <Input id="email" type="email" autoComplete="email" {...register("email")} />
-        <FieldError message={errors.email?.message} />
-      </div>
+        <FormAlert tone="error" message={error} />
 
-      <div>
-        <label htmlFor="whatsapp" className="mb-1 block text-sm font-medium text-slate-700">
-          Nomor WhatsApp <span className="font-normal text-slate-400">(opsional)</span>
-        </label>
-        <Input id="whatsapp" inputMode="tel" placeholder="08xxxxxxxxxx" {...register("whatsapp")} />
-        <FieldError message={errors.whatsapp?.message} />
-      </div>
+        <AuthButton type="submit" pending={pending}>
+          {pending ? "Mendaftar..." : "Daftar"}
+        </AuthButton>
 
-      <div>
-        <label htmlFor="password" className="mb-1 block text-sm font-medium text-slate-700">Password</label>
-        <Input id="password" type="password" autoComplete="new-password" {...register("password")} />
-        <p className="mt-1 text-xs text-slate-400">Minimal 8 karakter, berisi huruf dan angka.</p>
-        <FieldError message={errors.password?.message} />
-      </div>
+        <p className="text-center text-xs text-slate-400">
+          Dengan mendaftar, Anda menyetujui syarat dan ketentuan.
+        </p>
+      </form>
 
-      <FormAlert tone="error" message={error} />
+      <AuthDivider />
 
-      <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Mendaftar..." : "Daftar"}
-      </Button>
-
-      <p className="text-center text-xs text-slate-400">
-        Dengan mendaftar, Anda menyetujui syarat dan ketentuan Mongga Klip.
-      </p>
-    </form>
+      <GoogleButton label="Daftar dengan Google" disabled={pending} />
+    </div>
   );
 }

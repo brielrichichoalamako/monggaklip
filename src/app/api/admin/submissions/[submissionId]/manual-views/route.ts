@@ -1,7 +1,8 @@
 import { manualViewsSchema } from "@/lib/validations/submission";
 import { getApiUser } from "@/lib/auth/session";
 import { jsonError, jsonOk, parseBody } from "@/lib/http";
-import { applyViewUpdate } from "@/services/viewSyncEngine";
+import { applyViewUpdate } from "@/services/viewUpdate";
+import { expirePendingReadings } from "@/services/viewReadings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,6 +25,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
       latestViews: parsed.data.recordedViews,
       source: "ADMIN_MANUAL",
     });
+    // Angka admin menggantikan hasil scraper yang masih menunggu persetujuan.
+    await expirePendingReadings(submissionId, "Digantikan input views manual oleh admin");
     return jsonOk({ ok: true, result });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Gagal menyimpan views";

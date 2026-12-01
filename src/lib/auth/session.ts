@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
@@ -14,9 +15,9 @@ export type CurrentUser = {
 /**
  * Ambil user aktif untuk Server Component / Route Handler.
  * Memeriksa ulang status ke database (bukan hanya JWT), supaya akun yang
- * dinonaktifkan langsung kehilangan akses.
+ * dinonaktifkan langsung kehilangan akses. Di-cache per request (layout + page memanggilnya).
  */
-export async function getCurrentUser(): Promise<CurrentUser | null> {
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await auth();
   if (!session?.user?.id) return null;
 
@@ -27,7 +28,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   if (!user || !user.isActive || !user.emailVerified) return null;
 
   return { id: user.id, name: user.name, email: user.email, role: user.role as Role };
-}
+});
 
 export async function requireUser(): Promise<CurrentUser> {
   const user = await getCurrentUser();

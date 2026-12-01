@@ -13,7 +13,7 @@ import { RECEIPT_ALLOWED_MIME, RECEIPT_MAX_BYTES, RECEIPT_MAX_DIMENSION } from "
  */
 
 /** Hanya folder dan karakter yang diizinkan. Mencegah path traversal dari input. */
-const OBJECT_KEY_PATTERN = /^(receipts|campaigns)\/\d{4}\/\d{2}\/[a-f0-9]{32}\.webp$/;
+const OBJECT_KEY_PATTERN = /^(receipts|campaigns|site)\/\d{4}\/\d{2}\/[a-f0-9]{32}\.webp$/;
 
 export class MediaValidationError extends Error {
   constructor(message: string) {
@@ -66,7 +66,7 @@ export type SavedMedia = { objectKey: string; bytes: number; width: number; heig
  * Validasi, resize (sisi terpanjang <= 1600 px), hapus metadata, lalu simpan sebagai WebP.
  * Tulis ke file sementara lalu rename, supaya file setengah jadi tidak pernah terbaca.
  */
-export async function saveReceiptImage(input: Uint8Array, prefix: "receipts" | "campaigns" = "receipts"): Promise<SavedMedia> {
+export async function saveReceiptImage(input: Uint8Array, prefix: "receipts" | "campaigns" | "site" = "receipts"): Promise<SavedMedia> {
   if (input.byteLength === 0) throw new MediaValidationError("File kosong");
   if (input.byteLength > RECEIPT_MAX_BYTES) {
     throw new MediaValidationError("Ukuran file maksimal 2 MB");

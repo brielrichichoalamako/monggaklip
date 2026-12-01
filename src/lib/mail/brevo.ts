@@ -1,5 +1,5 @@
 import "server-only";
-import { optionalEnv, requireEnv } from "@/lib/env";
+import { getSecret } from "@/lib/integrationSecrets";
 
 type SendEmailInput = {
   to: string;
@@ -21,13 +21,16 @@ export class EmailNotConfiguredError extends Error {
  * Di production, tanpa API key akan error (tidak diam-diam membuang email).
  */
 export async function sendEmail(input: SendEmailInput): Promise<void> {
-  const apiKey = optionalEnv("BREVO_API_KEY");
+  const apiKey = await getSecret("BREVO_API_KEY");
 
   if (!apiKey) {
     if (process.env.NODE_ENV === "production") throw new EmailNotConfiguredError();
     console.info(`[email:dev] ke=${input.to} subjek="${input.subject}"\n${input.text}`);
     return;
   }
+
+  const senderEmail = await getSecret("BREVO_SENDER_EMAIL");
+  if (!senderEmail) throw new Error("Email pengirim Brevo belum diisi");
 
   const res = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
@@ -38,8 +41,8 @@ export async function sendEmail(input: SendEmailInput): Promise<void> {
     },
     body: JSON.stringify({
       sender: {
-        email: requireEnv("BREVO_SENDER_EMAIL"),
-        name: optionalEnv("BREVO_SENDER_NAME") ?? "Mongga Klip",
+        email: senderEmail,
+        name: (await getSecret("BREVO_SENDER_NAME")) ?? "Mongga Klip",
       },
       to: [{ email: input.to }],
       subject: input.subject,

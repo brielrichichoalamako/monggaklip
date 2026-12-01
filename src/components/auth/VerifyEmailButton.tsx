@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { postJson } from "@/lib/client/api";
-import { Button } from "@/components/ui/button";
-import { FormAlert } from "@/components/auth/AuthCard";
+import { AuthLink, FormAlert } from "@/components/auth/authKit";
+import { AuthButton } from "@/components/auth/AuthControls";
 
 /** Verifikasi lewat POST agar pemindai tautan email tidak mengonsumsi token. */
 export function VerifyEmailButton({ token }: { token: string }) {
@@ -25,7 +24,7 @@ export function VerifyEmailButton({ token }: { token: string }) {
     return (
       <div className="space-y-4">
         <FormAlert tone="success" message={done} />
-        <Link href="/login" className="block text-center text-sm font-medium text-blue-600 hover:underline">Masuk sekarang</Link>
+        <AuthLink href="/login" className="block text-center text-sm">Masuk sekarang</AuthLink>
       </div>
     );
   }
@@ -33,9 +32,9 @@ export function VerifyEmailButton({ token }: { token: string }) {
   return (
     <div className="space-y-4">
       <FormAlert tone="error" message={error} />
-      <Button className="w-full" onClick={verify} disabled={pending}>
+      <AuthButton onClick={verify} pending={pending}>
         {pending ? "Memverifikasi..." : "Verifikasi email saya"}
-      </Button>
+      </AuthButton>
     </div>
   );
 }

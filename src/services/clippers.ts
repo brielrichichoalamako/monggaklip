@@ -1,0 +1,143 @@
+import "server-only";
+import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { ServiceError } from "@/lib/errors";
+import { paginate, type Paginated } from "@/lib/pagination";
+import type { ProfileInput } from "@/lib/validations/profile";
+
+export type ClipperRow = {
+  id: string;
+  name: string;
+  email: string;
+  whatsapp: string | null;
+  isActive: boolean;
+  emailVerified: Date | null;
+  createdAt: Date;
+  hasBankAccount: boolean;
+  verifiedAccounts: number;
+  submissionCount: number;
+  totalViews: number;
+  totalEarned: number;
+  balance: number;
+};
+
+export async function listClippers(params: { q?: string; status?: "active" | "inactive"; page: number }): Promise<Paginated<ClipperRow>> {
+  const where: Prisma.UserWhereInput = {
+    role: "CLIPPER",
+    ...(params.status ? { isActive: params.status === "active" } : {}),
+    ...(params.q ? { OR: [{ name: { contains: params.q } }, { email: { contains: params.q } }] } : {}),
+  };
+  const total = await prisma.user.count({ where });
+  const pg = paginate(params.page, total);
+  const users = await prisma.user.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    skip: pg.skip,
+    take: pg.take,
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      whatsapp: true,
+      isActive: true,
+      emailVerified: true,
+      createdAt: true,
+      bankAccount: { select: { id: true } },
+      _count: { select: { submissions: true, socialAccounts: { where: { status: "VERIFIED" } } } },
+    },
+  });
+
+  const ids = users.map((u) => u.id);
+  const [balances, subs] = ids.length
+    ? await Promise.all([
+        prisma.walletLedger.groupBy({ by: ["userId"], where: { userId: { in: ids } }, _sum: { amount: true } }),
+        prisma.clipSubmission.groupBy({
+          by: ["clipperId"],
+          where: { clipperId: { in: ids } },
+          _sum: { currentViews: true, totalEarned: true },
+        }),
+      ])
+    : [[], []];
+  const balanceMap = new Map(balances.map((b) => [b.userId, Number(b._sum.amount ?? 0)]));
+  const subMap = new Map(subs.map((s) => [s.clipperId, s._sum]));
+
+  return {
+    items: users.map((u) => ({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      whatsapp: u.whatsapp,
+      isActive: u.isActive,
+      emailVerified: u.emailVerified,
+      createdAt: u.createdAt,
+      hasBankAccount: Boolean(u.bankAccount),
+      verifiedAccounts: u._count.socialAccounts,
+      submissionCount: u._count.submissions,
+      totalViews: subMap.get(u.id)?.currentViews ?? 0,
+      totalEarned: Number(subMap.get(u.id)?.totalEarned ?? 0),
+      balance: balanceMap.get(u.id) ?? 0,
+    })),
+    total,
+    page: pg.page,
+    pageCount: pg.pageCount,
+  };
+}
+
+export async function setUserActive(actorId: string, userId: string, isActive: boolean) {
+  if (actorId === userId) throw new ServiceError("Anda tidak bisa mengubah status akun sendiri");
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+  if (!user) throw new ServiceError("Pengguna tidak ditemukan", 404);
+  if (user.role === "ADMIN") throw new ServiceError("Status admin tidak bisa diubah dari sini");
+  return prisma.user.update({ where: { id: userId }, data: { isActive }, select: { id: true, isActive: true } });
+}
+
+export async function getProfile(userId: string) {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      whatsapp: true,
+      createdAt: true,
+      passwordHash: true,
+      googleId: true,
+      onboardingDoneAt: true,
+    },
+  });
+}
+
+/** Tandai onboarding selesai (atau dilewati dari langkah terakhir). WhatsApp tetap wajib. */
+export async function completeOnboarding(userId: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { whatsapp: true } });
+  if (!user?.whatsapp) throw new ServiceError("Lengkapi nomor WhatsApp terlebih dahulu");
+  return prisma.user.update({
+    where: { id: userId },
+    data: { onboardingDoneAt: new Date() },
+    select: { id: true, onboardingDoneAt: true },
+  });
+}
+
+export async function updateProfile(userId: string, input: ProfileInput) {
+  return prisma.user.update({
+    where: { id: userId },
+    data: { name: input.name, whatsapp: input.whatsapp },
+    select: { id: true, name: true, whatsapp: true },
+  });
+}
+
+/** Status kelengkapan akun clipper untuk checklist onboarding. */
+export async function getOnboardingStatus(userId: string) {
+  const [bank, verified, pendingAccounts, submissions] = await Promise.all([
+    prisma.clipperBankAccount.findUnique({ where: { userId }, select: { id: true } }),
+    prisma.socialAccount.count({ where: { userId, status: "VERIFIED" } }),
+    prisma.socialAccount.count({ where: { userId, status: "PENDING" } }),
+    prisma.clipSubmission.count({ where: { clipperId: userId } }),
+  ]);
+  return {
+    hasBankAccount: Boolean(bank),
+    verifiedAccounts: verified,
+    pendingAccounts,
+    submissionCount: submissions,
+  };
+}

@@ -1,48 +1,32 @@
 import "server-only";
-import { optionalEnv } from "@/lib/env";
 import type { Platform } from "@/lib/constants";
+import { getSecret } from "@/lib/integrationSecrets";
+import { instagramAdapter } from "@/services/scraper/instagram";
+import { tiktokAdapter } from "@/services/scraper/tiktok";
 import { youtubeAdapter } from "@/services/scraper/youtube";
 import { ScraperError, type ScraperAdapter } from "@/services/scraper/types";
 
 /**
- * Registry adapter. Satu platform = satu adapter. Menambah provider baru cukup
- * membuat file adapter dan mendaftarkannya di sini.
- *
- * TikTok & Instagram: provider (RapidAPI / Apify) belum dipilih, jadi adapter-nya
- * sengaja menolak dengan NOT_CONFIGURED. Dengan begitu tidak ada kuota yang terpotong
- * dan admin tetap bisa mengisi views manual.
+ * Registry adapter. Satu platform = satu adapter. Semua adapter memakai Apify (APIFY_TOKEN).
  */
-
-function notConfiguredAdapter(platform: Platform, label: string): ScraperAdapter {
-  return {
-    platform,
-    provider: optionalEnv("RAPIDAPI_KEY") ? "RAPIDAPI" : "APIFY",
-    async fetchViews() {
-      throw new ScraperError(
-        "NOT_CONFIGURED",
-        `${label}: adapter provider belum diaktifkan. Pakai input views manual atau pilih provider.`,
-      );
-    },
-  };
-}
 
 const registry: Record<Platform, ScraperAdapter> = {
   YOUTUBE: youtubeAdapter,
-  TIKTOK: notConfiguredAdapter("TIKTOK", "TikTok"),
-  INSTAGRAM: notConfiguredAdapter("INSTAGRAM", "Instagram Reels"),
+  TIKTOK: tiktokAdapter,
+  INSTAGRAM: instagramAdapter,
 };
 
-/** Mengembalikan adapter untuk platform, atau melempar NOT_CONFIGURED sebelum kuota dipotong. */
+/** Mengembalikan adapter untuk platform. */
 export function getScraperAdapter(platform: Platform): ScraperAdapter {
   const adapter = registry[platform];
   if (!adapter) throw new ScraperError("NOT_CONFIGURED", `Platform ${platform} tidak dikenal`);
   return adapter;
 }
 
-/** Cek ringan untuk UI admin: apakah platform punya kredensial yang terpasang. */
-export function isPlatformScrapable(platform: Platform): boolean {
-  if (platform === "YOUTUBE") return Boolean(optionalEnv("YOUTUBE_API_KEY"));
-  return false;
+/** Cek untuk UI admin dan sinkronisasi: semua platform memakai satu token Apify. */
+export async function isPlatformScrapable(platform: Platform): Promise<boolean> {
+  if (!(platform in registry)) return false;
+  return Boolean(await getSecret("APIFY_TOKEN"));
 }
 
 export { ScraperError } from "@/services/scraper/types";

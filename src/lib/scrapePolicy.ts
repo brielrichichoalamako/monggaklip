@@ -56,12 +56,18 @@ export function decideScrape(params: {
   cutoffReached: boolean;
   /** true jika dipicu admin (tombol manual). Tetap memotong kuota, tetapi melewati interval. */
   triggeredByAdmin: boolean;
+  /**
+   * Cek awal saat clipper menyetor video: setoran masih PENDING_REVIEW dan belum pernah di-scrape.
+   * Kebijakan lainnya (mode, platform aktif, kuota) tetap berlaku; hanya syarat "sudah disetujui" dan interval yang dilewati.
+   */
+  initialCheck?: boolean;
   now?: Date;
 }): ScrapeDecision {
-  const { platform, config, overrides, submission, campaignStatus, cutoffReached, triggeredByAdmin } = params;
+  const { platform, config, overrides, submission, campaignStatus, cutoffReached, triggeredByAdmin, initialCheck } = params;
   const now = params.now ?? new Date();
 
-  if (submission.status !== "APPROVED") return { allowed: false, reason: "NOT_APPROVED" };
+  const expectedStatus = initialCheck ? "PENDING_REVIEW" : "APPROVED";
+  if (submission.status !== expectedStatus) return { allowed: false, reason: "NOT_APPROVED" };
   if (campaignStatus !== "ACTIVE") return { allowed: false, reason: "CAMPAIGN_NOT_ACTIVE" };
   if (cutoffReached) return { allowed: false, reason: "CUTOFF_REACHED" };
 
@@ -72,7 +78,7 @@ export function decideScrape(params: {
 
   if (getRemainingQuota(config, now) <= 0) return { allowed: false, reason: "QUOTA_EXHAUSTED" };
 
-  if (!triggeredByAdmin && mode === "HYBRID" && submission.lastScrapedAt) {
+  if (!initialCheck && !triggeredByAdmin && mode === "HYBRID" && submission.lastScrapedAt) {
     const elapsedMs = now.getTime() - submission.lastScrapedAt.getTime();
     if (elapsedMs < config.scrapeIntervalHours * 60 * 60 * 1000) {
       return { allowed: false, reason: "INTERVAL_NOT_ELAPSED" };

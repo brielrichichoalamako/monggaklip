@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { AuthCard } from "@/components/auth/AuthCard";
+import { AuthLink } from "@/components/auth/authKit";
 import { ForgotPasswordForm } from "@/components/auth/ForgotPasswordForm";
 
 export const metadata = { title: "Lupa password" };
@@ -9,7 +9,7 @@ export default function ForgotPasswordPage() {
     <AuthCard
       title="Lupa password"
       description="Masukkan email akun Anda. Kami akan mengirim tautan untuk membuat password baru."
-      footer={<Link href="/login" className="font-medium text-blue-600 hover:underline">Kembali ke halaman masuk</Link>}
+      footer={<AuthLink href="/login">Kembali ke halaman masuk</AuthLink>}
     >
       <ForgotPasswordForm />
     </AuthCard>

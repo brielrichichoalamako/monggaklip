@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { AuthCard } from "@/components/auth/AuthCard";
+import { AuthLink } from "@/components/auth/authKit";
 import { RegisterForm } from "@/components/auth/RegisterForm";
 
 export const metadata = { title: "Daftar" };
@@ -12,7 +12,7 @@ export default function RegisterPage() {
       footer={
         <>
           Sudah punya akun?{" "}
-          <Link href="/login" className="font-medium text-blue-600 hover:underline">Masuk</Link>
+          <AuthLink href="/login">Masuk</AuthLink>
         </>
       }
     >

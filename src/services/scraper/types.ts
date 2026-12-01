@@ -6,11 +6,16 @@ export type ViewReading = {
   provider: ScrapeProvider;
 };
 
+export type ScrapeTarget = {
+  videoPlatformId: string;
+  videoUrl: string;
+};
+
 export interface ScraperAdapter {
   readonly platform: Platform;
   readonly provider: ScrapeProvider;
   /** Ambil jumlah views terbaru. Lempar ScraperError jika gagal. */
-  fetchViews(videoPlatformId: string): Promise<ViewReading>;
+  fetchViews(target: ScrapeTarget): Promise<ViewReading>;
 }
 
 export type ScraperErrorCode = "NOT_CONFIGURED" | "NOT_FOUND" | "RATE_LIMITED" | "UPSTREAM_ERROR" | "TIMEOUT";

@@ -22,6 +22,10 @@ model User {
   whatsapp      String?
   role          String    @default("CLIPPER") // ADMIN | CLIPPER
   isActive      Boolean   @default(true)
+  /// Admin utama: satu-satunya yang boleh menambah admin dan memilih admin utama. Hanya satu yang true (dijaga di services/admins.ts).
+  isPrimaryAdmin Boolean  @default(false)
+  /// Onboarding clipper (WhatsApp, akun sosmed, rekening) selesai atau dilewati. Null = belum.
+  onboardingDoneAt DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -87,8 +91,8 @@ model SocialAccount {
   @@index([status])
 }
 
-// Singleton: id = "default". Hanya toggle dan konfigurasi non-rahasia.
-// API key TIDAK disimpan di sini, hanya di .env.
+// Singleton: id = "default". Toggle platform tetap di supportedPlatforms.
+// Kredensial dashboard ada di integrationSecrets (terenkripsi), dan menimpa .env.
 model PlatformConfig {
   id                  String   @id @default("default")
   minWithdrawAmount   Decimal  @default(50000) @db.Decimal(18, 2)
@@ -100,6 +104,8 @@ model PlatformConfig {
   scrapeIntervalHours Int      @default(12)
   quotaUsedToday      Int      @default(0)
   quotaResetAt        DateTime?
+  /// JSON terenkripsi: kunci API yang diisi dari dashboard. Menimpa .env bila ada.
+  integrationSecrets  String?  @db.Text
   updatedAt           DateTime @updatedAt
 }
 
@@ -122,6 +128,7 @@ model Campaign {
   title             String
   description       String    @db.Text
   youtubeSourceUrl  String    @db.Text
+  materialsUrl      String?   @db.Text // folder bahan eksternal (Google Drive / Dropbox), opsional
   thumbnailKey      String?   // object key relatif terhadap MEDIA_ROOT
   totalBudget       Decimal   @db.Decimal(18, 2)
   usedBudget        Decimal   @default(0) @db.Decimal(18, 2)
@@ -166,12 +173,16 @@ model ClipSubmission {
   totalEarned     Decimal       @default(0) @db.Decimal(18, 2)
   publishedAt     DateTime?
   lastScrapedAt   DateTime?
+  /// Views saat video disetor (cek otomatis sekali). Hanya informasi untuk review: tidak dibayar dan tidak mengubah currentViews.
+  previewViews     Int?
+  previewCheckedAt DateTime?
   createdAt       DateTime      @default(now())
 
   campaign      Campaign      @relation(fields: [campaignId], references: [id])
   clipper       User          @relation("ClipperSubmissions", fields: [clipperId], references: [id])
   socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id])
   snapshots     ViewSnapshot[]
+  readings      ViewReading[]
 
   @@index([status, lastScrapedAt])
   @@index([campaignId, status])
@@ -190,6 +201,31 @@ model ViewSnapshot {
   submission         ClipSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
 
   @@index([submissionId, createdAt])
+}
+
+// Hasil scraper yang menunggu persetujuan admin. Saldo clipper, ledger, dan budget kampanye
+// baru berubah setelah status menjadi APPROVED (lewat applyViewUpdate dalam satu transaksi).
+model ViewReading {
+  id                String         @id @default(cuid())
+  submissionId      String
+  latestViews       Int
+  previousViews     Int            // currentViews saat dibaca
+  deltaViews        Int            // views yang akan dibayar jika disetujui (perkiraan)
+  estimatedEarnings Decimal        @db.Decimal(18, 2)
+  cpmApplied        Decimal        @db.Decimal(18, 2)
+  flags             String         @default("") // kode peringatan, dipisah koma
+  recommendation    String         // APPROVE | CHECK
+  source            String         @default("AUTO_SCRAPER")
+  status            String         @default("PENDING") // PENDING | APPROVED | REJECTED | EXPIRED
+  reviewedById      String?
+  reviewedAt        DateTime?
+  reviewNote        String?        @db.Text
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  submission        ClipSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([submissionId, status])
 }
 
 // Ledger immutable: hanya INSERT, tidak pernah UPDATE/DELETE.
@@ -223,4 +259,12 @@ model PayoutRequest {
 
   @@index([status, createdAt])
   @@index([userId])
+}
+
+// Konten yang bisa diubah admin tanpa deploy. `key` = "landing" untuk landing page + merek.
+// `data` berisi JSON parsial; nilai yang tidak ada memakai default di kode (lib/siteContent).
+model SiteContent {
+  key       String   @id
+  data      String   @db.LongText
+  updatedAt DateTime @updatedAt
 }

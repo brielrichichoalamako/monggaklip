@@ -4,3 +4,4 @@ export * from "./submission";
 export * from "./payout";
 export * from "./settings";
 export * from "./social-account";
+export * from "./profile";
