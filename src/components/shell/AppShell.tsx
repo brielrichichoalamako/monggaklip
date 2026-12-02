@@ -12,7 +12,7 @@ export function AppShell({
   children,
 }: {
   variant: ShellVariant;
-  user: { name: string; email: string; roleLabel: string };
+  user: { name: string; email: string; avatarUrl?: string | null; roleLabel: string };
   badges: Record<string, number>;
   brand: BrandView;
   children: ReactNode;

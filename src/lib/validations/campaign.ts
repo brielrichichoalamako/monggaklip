@@ -45,7 +45,7 @@ export const campaignBaseSchema = z.object({
       .max(1_000_000_000, "Batas views per video terlalu besar"),
   ),
   cutoffMode: z.enum(CUTOFF_MODES),
-  settlementMode: z.enum(SETTLEMENT_MODES, { errorMap: () => ({ message: "Pilih cara pembayaran" }) }).default("PER_VIDEO"),
+  settlementMode: z.enum(SETTLEMENT_MODES, { errorMap: () => ({ message: "Pilih cara pembayaran" }) }).default("MONTHLY"),
   cutoffDays: optionalNumber(z.coerce.number().int().min(1).max(365)),
   endDate: z.preprocess(
     (v) => (v === "" || v === undefined || v === null ? null : v),

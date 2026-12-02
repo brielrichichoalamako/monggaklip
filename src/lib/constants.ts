@@ -30,18 +30,16 @@ export const EARNING_LEDGER_TYPES = ["EARNING_CREDIT", "MONTHLY_CREDIT"] as cons
 
 // ---------- Cara pembayaran kampanye ----------
 
-/** PER_VIDEO: pendapatan langsung masuk saldo. MONTHLY: dikumpulkan lalu masuk saldo saat admin tutup buku. */
-export const SETTLEMENT_MODES = ["PER_VIDEO", "MONTHLY"] as const;
+/** Semua kampanye dibayar saat tutup buku: pendapatan dikumpulkan lalu masuk saldo pada tanggal cutoff. Mode PER_VIDEO sudah dinonaktifkan. */
+export const SETTLEMENT_MODES = ["MONTHLY"] as const;
 export type SettlementMode = (typeof SETTLEMENT_MODES)[number];
 
 export const SETTLEMENT_MODE_LABELS: Record<SettlementMode, string> = {
-  PER_VIDEO: "Dibayar per video",
-  MONTHLY: "Dibayar bulanan",
+  MONTHLY: "Dibayar saat tutup buku",
 };
 
 export const SETTLEMENT_MODE_HINTS: Record<SettlementMode, string> = {
-  PER_VIDEO: "Pendapatan langsung masuk saldo setiap kali views bertambah dan sudah diperiksa.",
-  MONTHLY: "Pendapatan dikumpulkan selama sebulan, lalu masuk saldo setelah admin menutup buku di awal bulan berikutnya.",
+  MONTHLY: "Pendapatan dikumpulkan sampai tanggal tutup buku, lalu masuk saldo dan ikut antrean transfer pada jadwal tutup buku.",
 };
 
 export const PAYOUT_SOURCES = ["AUTO_CUTOFF", "MANUAL_LEGACY"] as const;
@@ -50,6 +48,13 @@ export type PayoutSource = (typeof PAYOUT_SOURCES)[number];
 /** INSTANT: sudah masuk saldo atau tidak ada uang. UNSETTLED: menunggu tutup buku. SETTLED: sudah masuk saldo lewat tutup buku. VOIDED: hangus sebelum tutup buku. */
 export const SNAPSHOT_SETTLEMENT_STATUSES = ["INSTANT", "UNSETTLED", "SETTLED", "VOIDED"] as const;
 export type SnapshotSettlementStatus = (typeof SNAPSHOT_SETTLEMENT_STATUSES)[number];
+
+/** Snapshot yang uangnya sudah masuk saldo clipper (langsung atau lewat tutup buku yang selesai). */
+export const SETTLED_SNAPSHOT_STATUSES = ["SETTLED", "INSTANT"] as const satisfies readonly SnapshotSettlementStatus[];
+/** Snapshot yang uangnya masih menunggu tutup buku. */
+export const UNSETTLED_SNAPSHOT_STATUS = "UNSETTLED" as const satisfies SnapshotSettlementStatus;
+/** Semua snapshot yang dihitung sebagai uang (VOIDED tidak dihitung). */
+export const MONEY_SNAPSHOT_STATUSES = [UNSETTLED_SNAPSHOT_STATUS, ...SETTLED_SNAPSHOT_STATUSES] as const;
 
 export const SETTLEMENT_PERIOD_STATUSES = ["OPEN", "CLOSING", "CLOSED"] as const;
 export type SettlementPeriodStatus = (typeof SETTLEMENT_PERIOD_STATUSES)[number];
@@ -271,8 +276,12 @@ export const TERMS = {
   autoCheckQuota: "Jatah pengecekan hari ini",
   viewsChecked: "Views terverifikasi",
   earned: "Pendapatan masuk",
+  earnedToWallet: "Pendapatan masuk saldo",
   estimate: "Perkiraan (menunggu verifikasi)",
   accrued: "Menunggu tutup buku",
+  balanceAvailable: "Saldo belum dicairkan",
+  paidOut: "Sudah dicairkan",
+  pendingTransfer: "Menunggu transfer",
   settlementMode: "Cara pembayaran",
   monthlyClose: "Tutup buku bulanan",
   bankUnreadable: "Data rekening tidak terbaca",
@@ -309,7 +318,6 @@ export const SOCIAL_ACCOUNT_STATUS_COLORS: Record<SocialAccountStatus, BadgeColo
 };
 
 export const SETTLEMENT_MODE_COLORS: Record<SettlementMode, BadgeColor> = {
-  PER_VIDEO: "blue",
   MONTHLY: "violet",
 };
 

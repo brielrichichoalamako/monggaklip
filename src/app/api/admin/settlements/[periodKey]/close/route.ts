@@ -1,8 +1,9 @@
 import { revalidatePath } from "next/cache";
-import { jsonFromError, jsonOk } from "@/lib/http";
+import { jsonError, jsonFromError, jsonOk, parseBody } from "@/lib/http";
 import { guardMutation, MINUTE } from "@/lib/auth/apiGuard";
 import { formatIDR } from "@/lib/finance";
 import { periodLabel } from "@/lib/period";
+import { closePeriodSchema } from "@/lib/validations/settlement";
 import { closePeriod } from "@/services/settlements";
 
 export const runtime = "nodejs";
@@ -13,9 +14,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ per
   if (!g.ok) return g.response;
 
   const { periodKey } = await params;
+  const parsed = await parseBody(request, closePeriodSchema);
+  if (!parsed.ok) return jsonError(400, parsed.message);
+
   try {
-    const summary = await closePeriod(periodKey, g.user.id);
+    const summary = await closePeriod(periodKey, g.user.id, new Date(), { early: parsed.data.early });
     revalidatePath("/admin/settlements");
+    revalidatePath("/admin/settings");
+    revalidatePath("/dashboard/wallet");
     const label = periodLabel(periodKey);
     const payoutNote =
       summary.payoutsCreated > 0

@@ -38,7 +38,7 @@ export const EMPTY_CAMPAIGN: CampaignFormInitial = {
   cutoffMode: "BUDGET_EXHAUSTED",
   cutoffDays: "",
   endDate: "",
-  settlementMode: "PER_VIDEO",
+  settlementMode: "MONTHLY",
   rates: {
     TIKTOK: { enabled: true, cpm: "15000" },
     INSTAGRAM: { enabled: true, cpm: "12000" },
@@ -67,7 +67,7 @@ export function campaignToFormInitial(c: CampaignView, settlementLocked = false)
     cutoffMode: c.cutoffMode,
     cutoffDays: c.cutoffDays ? String(c.cutoffDays) : "14",
     endDate: toDateInputValue(c.endDate),
-    settlementMode: c.settlementMode,
+    settlementMode: "MONTHLY",
     settlementLocked,
     usedBudget: c.usedBudget,
     rates,

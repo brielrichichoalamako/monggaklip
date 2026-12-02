@@ -18,6 +18,8 @@ export function ClosePeriodButton({
   rolloverCount,
   resume = false,
   disabled = false,
+  early = false,
+  scheduleLabel,
 }: {
   periodKey: string;
   label: string;
@@ -28,31 +30,40 @@ export function ClosePeriodButton({
   rolloverCount: number;
   resume?: boolean;
   disabled?: boolean;
+  /** Menutup periode yang masih berjalan, sebelum tanggal cutoff. */
+  early?: boolean;
+  /** Waktu cutoff terjadwal, untuk peringatan tutup lebih awal. */
+  scheduleLabel?: string;
 }) {
   const { pending, run } = useApiAction();
   const [open, setOpen] = useState(false);
   const apply = async () => {
-    if (await run(() => postJson(`/api/admin/settlements/${periodKey}/close`, {}))) setOpen(false);
+    if (await run(() => postJson(`/api/admin/settlements/${periodKey}/close`, early ? { early: true } : {}))) setOpen(false);
   };
+
+  const actionLabel = resume ? "Lanjutkan tutup buku" : early ? "Tutup buku sekarang" : `Tutup buku ${label}`;
+  const description = early
+    ? `Jadwal periode ini masih ${scheduleLabel ?? "belum lewat"}. ${formatIDR(amount)} yang sudah tercatat masuk saldo ${clippers} clipper. Views yang disetujui setelah ini masuk periode berikutnya. Sekitar ${autoPayoutCount} clipper (${formatIDR(autoPayoutAmount)}) langsung dibuatkan antrean transfer, dan ${rolloverCount} clipper tetap rollover. Langkah ini tidak bisa dibatalkan.`
+    : `${formatIDR(amount)} periode ini akan dikreditkan ke saldo ${clippers} clipper. Sekitar ${autoPayoutCount} clipper (${formatIDR(autoPayoutAmount)}) akan langsung dibuatkan antrean transfer otomatis di menu Pencairan, dan ${rolloverCount} clipper tetap rollover di dompet. Langkah ini tidak bisa dibatalkan.`;
 
   return (
     <>
-      <Button onClick={() => setOpen(true)} disabled={disabled}>
-        <BookCheck className="h-4 w-4" aria-hidden /> {resume ? "Lanjutkan tutup buku" : `Tutup buku ${label}`}
+      <Button type="button" onClick={() => setOpen(true)} disabled={disabled}>
+        <BookCheck className="h-4 w-4" aria-hidden /> {actionLabel}
       </Button>
       <Dialog
         open={open}
         onOpenChange={setOpen}
-        title={`Tutup buku ${label}?`}
-        description={`${formatIDR(amount)} periode ini akan dikreditkan ke saldo ${clippers} clipper. Sekitar ${autoPayoutCount} clipper (${formatIDR(autoPayoutAmount)}) akan langsung dibuatkan antrean transfer otomatis di menu Pencairan, dan ${rolloverCount} clipper tetap rollover di dompet. Langkah ini tidak bisa dibatalkan.`}
+        title={early ? `Tutup buku ${label} sekarang?` : `Tutup buku ${label}?`}
+        description={description}
         size="sm"
         footer={
           <>
-            <Button variant="outline" onClick={() => setOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Batal
             </Button>
-            <Button pending={pending} onClick={apply}>
-              Ya, tutup buku & buat antrean
+            <Button type="button" pending={pending} onClick={apply}>
+              {early ? "Ya, tutup sekarang" : "Ya, tutup buku & buat antrean"}
             </Button>
           </>
         }

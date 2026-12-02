@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useAppTransition } from "@/components/ui/app-transition";
 import { Select } from "@/components/ui/form";
@@ -19,21 +20,26 @@ export function QuerySelect({
   allLabel,
   resets = [],
   className,
+  selectClassName,
   disabled,
+  hideLabel = false,
 }: {
   param: string;
   label: string;
   value: string | undefined;
   options: QueryOption[];
-  allLabel: string;
+  allLabel?: string;
   resets?: string[];
   className?: string;
+  selectClassName?: string;
   disabled?: boolean;
+  hideLabel?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const nav = useAppTransition();
-  const id = `filter-${param}`;
+  const uid = useId();
+  const id = `filter-${param}-${uid}`;
 
   function onChange(next: string) {
     const qs = new URLSearchParams(searchParams.toString());
@@ -46,11 +52,23 @@ export function QuerySelect({
 
   return (
     <div className={cn("min-w-0", className)}>
-      <label htmlFor={id} className="mb-1 block text-tremor-label font-medium text-slate-500">
-        {label}
-      </label>
-      <Select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value)} disabled={disabled || nav.pending} className="truncate">
-        <option value="">{allLabel}</option>
+      {hideLabel ? (
+        <label htmlFor={id} className="sr-only">
+          {label}
+        </label>
+      ) : (
+        <label htmlFor={id} className="mb-1 block text-tremor-label font-medium text-slate-500">
+          {label}
+        </label>
+      )}
+      <Select
+        id={id}
+        value={value ?? ""}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled || nav.pending}
+        className={cn("truncate", selectClassName)}
+      >
+        {allLabel !== undefined ? <option value="">{allLabel}</option> : null}
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}

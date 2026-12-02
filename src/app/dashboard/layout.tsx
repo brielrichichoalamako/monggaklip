@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/auth/session";
+import { resolveAvatarUrl } from "@/lib/avatar";
 import { ROLE_LABELS } from "@/lib/constants";
 import { toBrandView } from "@/lib/siteContent/resolve";
 import { getLandingContent } from "@/services/siteContent";
@@ -21,7 +22,12 @@ export default async function ClipperLayout({ children }: { children: ReactNode 
   return (
     <AppShell
       variant="clipper"
-      user={{ name: user.name, email: user.email, roleLabel: ROLE_LABELS[user.role] }}
+      user={{
+        name: user.name,
+        email: user.email,
+        avatarUrl: resolveAvatarUrl(profile?.image ?? user.image, user.id),
+        roleLabel: ROLE_LABELS[user.role],
+      }}
       badges={badges}
       brand={toBrandView(content.brand)}
     >

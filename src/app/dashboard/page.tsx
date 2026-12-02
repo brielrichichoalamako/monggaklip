@@ -105,7 +105,7 @@ export default async function ClipperDashboardPage() {
           value={formatIDR(wallet.balance)}
           hint={
             wallet.pendingPayout
-              ? `${formatIDR(wallet.pendingPayout.amountRequested)} sedang diproses`
+              ? `${formatIDR(wallet.pendingPayout.amountRequested)} sedang menunggu transfer admin`
               : accrued > 0
                 ? `+${formatIDR(accrued)} ${TERMS.accrued.toLowerCase()}`
                 : "Siap ditarik"

@@ -2,7 +2,8 @@ import "server-only";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { ServiceError, isUniqueViolation } from "@/lib/errors";
-import type { CreateAdminInput } from "@/lib/validations/profile";
+import { deleteMedia } from "@/lib/storage/media";
+import type { AdminProfileInput, CreateAdminInput } from "@/lib/validations/profile";
 
 const BCRYPT_ROUNDS = 12;
 
@@ -109,6 +110,25 @@ export async function createAdmin(actorId: string, input: CreateAdminInput) {
     if (isUniqueViolation(err)) throw new ServiceError("Email ini sudah terdaftar", 409);
     throw err;
   }
+}
+
+/** Admin mengatur profilnya sendiri (nama, WhatsApp, dan foto profil). Email tidak bisa diubah dari sini. */
+export async function updateAdminProfile(userId: string, input: AdminProfileInput) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true, image: true } });
+  if (!user || user.role !== "ADMIN" || !user.isActive) throw new ServiceError("Akun admin tidak ditemukan", 404);
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      name: input.name,
+      whatsapp: input.whatsapp ?? null,
+      ...(input.image !== undefined ? { image: input.image } : {}),
+    },
+    select: { id: true, name: true, whatsapp: true, image: true },
+  });
+  if (input.image !== undefined && user.image?.startsWith("avatars/") && user.image !== input.image) {
+    await deleteMedia(user.image).catch(() => {});
+  }
+  return updated;
 }
 
 /** Jadikan satu admin sebagai admin utama. Admin utama sebelumnya menjadi admin biasa. */

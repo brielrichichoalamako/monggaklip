@@ -59,7 +59,7 @@ export default async function CampaignDetailPage({ params }: { params: { campaig
               </Link>
             </Button>
             <Button asChild size="sm" variant="outline">
-              <Link href={`/admin/analytics?campaign=${campaign.id}`}>
+              <Link href={`/admin/analytics/kampanye?campaign=${campaign.id}`}>
                 <BarChart3 className="h-3.5 w-3.5" aria-hidden /> Analitik
               </Link>
             </Button>

@@ -5,11 +5,13 @@ import { PageHeader } from "@/components/ui/page-header";
 import { CampaignForm } from "@/components/admin/CampaignForm";
 import { EMPTY_CAMPAIGN } from "@/components/admin/campaign-form-values";
 import { requireRole } from "@/lib/auth/session";
+import { getPlatformConfig } from "@/services/platformConfig";
 
 export const metadata = { title: "Kampanye baru" };
 
 export default async function NewCampaignPage() {
   await requireRole("ADMIN");
+  const { row: platform } = await getPlatformConfig();
   return (
     <>
       <PageHeader
@@ -23,7 +25,7 @@ export default async function NewCampaignPage() {
       />
       <Card>
         <CardBody className="p-4 sm:p-6">
-          <CampaignForm initial={EMPTY_CAMPAIGN} />
+          <CampaignForm initial={EMPTY_CAMPAIGN} cutoffDay={platform.cutoffDayOfMonth} />
         </CardBody>
       </Card>
     </>

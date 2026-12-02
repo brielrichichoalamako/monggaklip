@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Activity, ExternalLink, Gauge, RadioTower, Timer } from "lucide-react";
+import { Activity, Gauge, RadioTower, ShieldCheck, Timer } from "lucide-react";
 import { Card, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
@@ -9,8 +9,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SearchBox } from "@/components/ui/search-box";
 import { Pagination } from "@/components/ui/query-links";
 import { PlatformIcon } from "@/components/ui/brand";
-import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
-import { ManualViewsCell } from "@/components/admin/ManualViewsCell";
 import { manualViewsReasonFor } from "@/services/viewSource";
 import { SyncViewsButton } from "@/components/admin/SyncViewsButton";
 import { ReadingsQueue, type ReadingRowData } from "@/components/admin/ReadingsQueue";
@@ -24,7 +22,8 @@ import { effectiveSyncMode, getEffectiveQuotaUsed } from "@/lib/scrapePolicy";
 import { PLATFORM_LABELS, PLATFORMS, TERMS, VIEW_SYNC_MODE_LABELS } from "@/lib/constants";
 import { getPlatformConfig } from "@/services/platformConfig";
 import { isPlatformScrapable } from "@/services/scraper";
-import { listRecentSnapshots, listSubmissionsAdmin, pendingReadingsFor } from "@/services/submissions";
+import { listMonitoredByClipper, listRecentSnapshots } from "@/services/submissions";
+import { MonitoredClippers } from "@/components/admin/MonitoredClippers";
 import { listPendingReadings, pendingReadingStats } from "@/services/viewReadings";
 import { recentScrapeLogs } from "@/services/scrapeLogs";
 import { parseFlags } from "@/lib/viewReview";
@@ -35,7 +34,7 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
   await requireRole("ADMIN");
   const [cfg, data, snapshots, logs, tracked, pendingRows, pendingStats] = await Promise.all([
     getPlatformConfig(),
-    listSubmissionsAdmin({ status: "APPROVED", q: searchQuery(searchParams), page: parsePage(searchParams), orderBy: "stale" }),
+    listMonitoredByClipper({ q: searchQuery(searchParams), page: parsePage(searchParams) }),
     listRecentSnapshots(10),
     recentScrapeLogs(10),
     prisma.clipSubmission.count({ where: { status: "APPROVED" } }),
@@ -43,11 +42,8 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
     pendingReadingStats(),
   ]);
 
-  // Satu sumber kebenaran: angka yang sudah terbaca tetapi belum dicatat ikut tampil di tabel video yang dipantau.
-  const [waitingReadings, manualReasons] = await Promise.all([
-    pendingReadingsFor(data.items.map((i) => i.id)),
-    manualViewsReasonFor(data.items),
-  ]);
+  // Tombol input manual hanya muncul untuk video yang pengecekan otomatisnya tidak bisa jalan.
+  const manualReasons = await manualViewsReasonFor(data.items.flatMap((c) => c.videos));
 
   const now = new Date();
   const queue: ReadingRowData[] = pendingRows.items.map((r) => ({
@@ -98,10 +94,10 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
           label={TERMS.autoCheckQuota}
           value={`${formatInt(quotaUsed)} / ${formatInt(quotaLimit)}`}
           icon={<Gauge className="h-4 w-4" />}
-          href="/admin/settings#penyedia"
+          href="/admin/settings?tab=views#penyedia"
           footer={<Progress value={quotaLimit > 0 ? quotaUsed / quotaLimit : 1} />}
         />
-        <KpiCard label="Jadwal pengecekan" value={<span className="text-xl">{VIEW_SYNC_MODE_LABELS[cfg.viewSyncMode]}</span>} hint={`Tiap video dicek setiap ${cfg.row.scrapeIntervalHours} jam`} icon={<Timer className="h-4 w-4" />} tone="violet" href="/admin/settings" />
+        <KpiCard label="Jadwal pengecekan" value={<span className="text-xl">{VIEW_SYNC_MODE_LABELS[cfg.viewSyncMode]}</span>} hint={`Tiap video dicek setiap ${cfg.row.scrapeIntervalHours} jam`} icon={<Timer className="h-4 w-4" />} tone="violet" href="/admin/settings?tab=views" />
         <KpiCard label="Video dipantau" value={formatInt(tracked)} hint="Setoran disetujui di kampanye aktif" icon={<Activity className="h-4 w-4" />} tone="emerald" />
         <KpiCard
           label="Pengecekan terakhir"
@@ -112,31 +108,39 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
         />
       </div>
 
-      <Card className="mt-6">
-        <CardHeader
-          title="Perlu ditinjau"
-          description={
-            pendingStats.count > 0
-              ? `${formatInt(pendingStats.count)} video · ${formatIDR(pendingStats.earnings)} belum masuk ke saldo clipper. Periksa lalu ceklis untuk menyetujui.${pendingStats.held > 0 ? ` ${formatInt(pendingStats.held)} ditahan.` : ""}`
-              : pendingStats.held > 0
-                ? `Tidak ada yang menunggu. ${formatInt(pendingStats.held)} video ditahan dan belum dibaca ulang.`
-                : "Hasil pengecekan views yang perlu disetujui sebelum menjadi pendapatan clipper."
-          }
-        />
-        {queue.length === 0 ? (
-          <EmptyState title="Tidak ada yang perlu ditinjau" description="Pengecekan yang wajar sudah dicatat otomatis. Yang janggal akan muncul di sini." className="py-8" />
-        ) : (
+      {queue.length === 0 ? (
+        <div className="mt-6 flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-tremor-card sm:px-5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+            <ShieldCheck className="h-4 w-4" aria-hidden />
+          </span>
+          <p className="min-w-0 text-tremor-default text-slate-600">
+            <span className="font-semibold text-slate-900">Perlu ditinjau: tidak ada.</span> Pengecekan yang wajar dicatat otomatis, yang janggal muncul di sini.
+            {pendingStats.held > 0 ? ` ${formatInt(pendingStats.held)} video ditahan dan belum dibaca ulang.` : ""}
+          </p>
+        </div>
+      ) : (
+        <Card className="mt-6">
+          <CardHeader
+            title="Perlu ditinjau"
+            description={
+              pendingStats.count > 0
+                ? `${formatInt(pendingStats.count)} video · ${formatIDR(pendingStats.earnings)} belum masuk ke saldo clipper. Periksa lalu ceklis untuk menyetujui.${pendingStats.held > 0 ? ` ${formatInt(pendingStats.held)} ditahan.` : ""}`
+                : pendingStats.held > 0
+                  ? `Tidak ada yang menunggu. ${formatInt(pendingStats.held)} video ditahan dan belum dibaca ulang.`
+                  : "Hasil pengecekan views yang perlu disetujui sebelum menjadi pendapatan clipper."
+            }
+          />
           <ReadingsQueue rows={queue} />
-        )}
-        <Pagination
-          basePath="/admin/views"
-          params={searchParams}
-          param="queue"
-          page={pendingRows.page}
-          pageCount={pendingRows.pageCount}
-          total={pendingRows.total}
-        />
-      </Card>
+          <Pagination
+            basePath="/admin/views"
+            params={searchParams}
+            param="queue"
+            page={pendingRows.page}
+            pageCount={pendingRows.pageCount}
+            total={pendingRows.total}
+          />
+        </Card>
+      )}
 
       <Card className="mt-6">
         <CardHeader title={`${TERMS.autoCheck} per platform`} description="Semua platform memakai satu kunci yang diisi di Pengaturan." />
@@ -179,62 +183,14 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
       <Card className="mt-6">
         <CardHeader
           title="Video yang dipantau"
-          description="Diurutkan dari yang paling lama belum diperbarui."
+          description="Per clipper, yang terbaru menyetor di atas. Buka satu clipper untuk melihat tiap video. Menunggu tutup buku = sudah tercatat, masuk saldo saat tutup buku. Views yang bertambah setelah tutup buku dihitung di periode berikutnya."
           actionClassName="max-sm:w-full"
           action={<SearchBox placeholder="Cari link atau clipper" />}
         />
         {data.items.length === 0 ? (
           <EmptyState title="Belum ada video yang dipantau" description="Setujui setoran clipper agar views mulai dihitung." />
         ) : (
-          <Table>
-            <THead>
-              <tr>
-                <Th>Video</Th>
-                <Th>Clipper</Th>
-                <Th className="text-right">Views</Th>
-                <Th className="text-right">Terbayar</Th>
-                <Th className="text-right">Pendapatan</Th>
-                <Th>Diperbarui</Th>
-                <Th className="text-right">Aksi</Th>
-              </tr>
-            </THead>
-            <TBody>
-              {data.items.map((s) => (
-                <Tr key={s.id}>
-                  <Td>
-                    <div className="flex items-center gap-2">
-                      <PlatformIcon platform={s.platform} className="text-slate-500" />
-                      <a href={s.videoUrl} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-[220px] items-center gap-1 truncate font-medium text-slate-900 hover:text-blue-600">
-                        <span className="truncate">{shortUrl(s.videoUrl, 30)}</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
-                      </a>
-                    </div>
-                    <Link href={`/admin/campaigns/${s.campaign.id}`} className="block max-w-[240px] truncate text-tremor-label text-slate-500 hover:text-blue-600">
-                      {s.campaign.title}
-                    </Link>
-                  </Td>
-                  <Td label="Clipper">
-                    <p className="text-slate-900">{s.clipper.name}</p>
-                    <p className="text-tremor-label text-slate-500">@{s.socialAccount.username}</p>
-                  </Td>
-                  <Td label="Views" className="tabular text-right font-medium text-slate-900">
-                    {formatInt(s.currentViews)}
-                    {waitingReadings.get(s.id) ? (
-                      <p className="text-tremor-label font-normal text-amber-700">
-                        {formatInt(waitingReadings.get(s.id)!.latestViews)} menunggu ditinjau
-                      </p>
-                    ) : null}
-                  </Td>
-                  <Td label="Terbayar" className="tabular text-right text-slate-500">{formatInt(s.paidViews)}</Td>
-                  <Td label="Pendapatan" className="tabular text-right font-medium text-slate-900">{formatIDR(Number(s.totalEarned))}</Td>
-                  <Td label="Diperbarui" className="whitespace-nowrap text-slate-500">{s.lastScrapedAt ? formatRelative(s.lastScrapedAt) : "Belum pernah"}</Td>
-                  <Td className="text-right">
-                    <ManualViewsCell submissionId={s.id} currentViews={s.currentViews} reason={manualReasons.get(s.id)} />
-                  </Td>
-                </Tr>
-              ))}
-            </TBody>
-          </Table>
+          <MonitoredClippers clippers={data.items} manualReasons={manualReasons} />
         )}
         <Pagination basePath="/admin/views" params={searchParams} page={data.page} pageCount={data.pageCount} total={data.total} />
       </Card>

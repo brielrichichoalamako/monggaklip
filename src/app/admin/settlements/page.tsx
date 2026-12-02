@@ -7,12 +7,13 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ClosePeriodButton } from "@/components/admin/ClosePeriodButton";
+import { PayoutDateButton } from "@/components/admin/PayoutDateButton";
 import { requireRole } from "@/lib/auth/session";
 import { formatIDR, formatInt } from "@/lib/finance";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { firstParam, parsePage, type SearchParams } from "@/lib/pagination";
 import { Pagination } from "@/components/ui/query-links";
-import { isPeriodKey } from "@/lib/period";
+import { cutoffTimestampOf, isClosablePeriod, isPeriodKey } from "@/lib/period";
 import { TERMS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { getPlatformConfig } from "@/services/platformConfig";
@@ -60,6 +61,9 @@ export default async function AdminSettlementsPage({ searchParams }: { searchPar
   const preview = selectedKey ? await previewPeriod(selectedKey, parsePage(searchParams)) : null;
   const selectedRow = periods.find((p) => p.periodKey === selectedKey);
   const closableCount = periods.filter((p) => p.closable).length;
+  const currentIsOpen = Boolean(selectedRow?.isCurrent) && preview?.status !== "CLOSED";
+  const due = selectedKey ? isClosablePeriod(selectedKey, new Date(), cfg.row.cutoffDayOfMonth) : false;
+  const early = currentIsOpen && !due;
   const cutoffScheduleText = cfg.row.cutoffDayOfMonth
     ? `Tutup buku setiap tgl ${cfg.row.cutoffDayOfMonth} (23:59 WIB), target transfer tgl ${cfg.row.payoutDayOfMonth}.`
     : `Tutup buku setiap akhir bulan (23:59 WIB), target transfer tgl ${cfg.row.payoutDayOfMonth}.`;
@@ -126,7 +130,9 @@ export default async function AdminSettlementsPage({ searchParams }: { searchPar
                         Cutoff {formatDate(p.cutoffAt)} · Transfer {formatDate(p.payoutScheduledFor)}
                       </p>
                     </div>
-                    {p.isCurrent ? (
+                    {p.status !== "OPEN" ? (
+                      <StatusBadge kind="period" value={p.status} />
+                    ) : p.isCurrent ? (
                       <Badge color="blue">Berjalan</Badge>
                     ) : p.closable ? (
                       <Badge color="amber" dot>
@@ -154,29 +160,50 @@ export default async function AdminSettlementsPage({ searchParams }: { searchPar
                     : `Cutoff ${formatDateTime(preview.cutoffAt)} · Target transfer ${formatDate(preview.payoutScheduledFor)} · ${formatIDR(preview.totalAmount)} dari ${formatInt(preview.totalViews)} views.`
                 }
                 action={
-                  preview.closable ? (
-                    <ClosePeriodButton
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <PayoutDateButton
                       periodKey={preview.periodKey}
                       label={preview.label}
-                      amount={preview.totalAmount}
-                      clippers={preview.clipperCount}
-                      autoPayoutCount={preview.autoPayoutCount}
-                      autoPayoutAmount={preview.autoPayoutAmount}
-                      rolloverCount={preview.rolloverCount}
-                      resume={preview.status === "CLOSING"}
-                      disabled={preview.pendingReadings > 0 && preview.status !== "CLOSING"}
+                      currentAt={preview.payoutScheduledFor}
+                      cutoffAt={preview.cutoffAt}
                     />
-                  ) : (
-                    <StatusBadge kind="period" value={preview.status} />
-                  )
+                    {preview.closable || early ? (
+                      <ClosePeriodButton
+                        periodKey={preview.periodKey}
+                        label={preview.label}
+                        amount={preview.totalAmount}
+                        clippers={preview.clipperCount}
+                        autoPayoutCount={preview.autoPayoutCount}
+                        autoPayoutAmount={preview.autoPayoutAmount}
+                        rolloverCount={preview.rolloverCount}
+                        resume={preview.status === "CLOSING"}
+                        disabled={preview.pendingReadings > 0 && preview.status !== "CLOSING"}
+                        early={early}
+                        scheduleLabel={formatDateTime(cutoffTimestampOf(preview.periodKey, cfg.row.cutoffDayOfMonth))}
+                      />
+                    ) : (
+                      <StatusBadge kind="period" value={preview.status} />
+                    )}
+                  </div>
                 }
               />
 
               <div className="space-y-3 p-4 empty:hidden sm:px-5">
-                {selectedRow?.isCurrent ? (
+                {selectedRow?.isCurrent && preview.status === "OPEN" ? (
                   <Notice tone="blue" icon={Info}>
-                    Periode ini masih berjalan sampai <strong>{formatDateTime(preview.cutoffAt)}</strong>. Setelah melewati batas cutoff, tutup buku{" "}
-                    {cfg.row.autoCutoffEnabled ? "berjalan otomatis via cron (atau bisa dipicu manual di sini)." : "bisa dijalankan di sini."}
+                    {early ? (
+                      <>
+                        Periode ini masih berjalan sampai{" "}
+                        <strong>{formatDateTime(cutoffTimestampOf(preview.periodKey, cfg.row.cutoffDayOfMonth))}</strong>. Anda bisa menunggu
+                        jadwal{cfg.row.autoCutoffEnabled ? " (cron otomatis)" : ""}, atau menutup buku sekarang. Views yang disetujui setelah tutup
+                        buku masuk periode berikutnya.
+                      </>
+                    ) : (
+                      <>
+                        Batas cutoff periode ini sudah lewat. Tutup buku{" "}
+                        {cfg.row.autoCutoffEnabled ? "berjalan otomatis via cron, atau bisa dipicu manual di sini." : "bisa dijalankan di sini."}
+                      </>
+                    )}
                   </Notice>
                 ) : null}
                 {preview.status === "CLOSING" ? (
@@ -192,6 +219,22 @@ export default async function AdminSettlementsPage({ searchParams }: { searchPar
                     </Link>{" "}
                     sebelum tutup buku (cron otomatis juga menunggu antrean ini selesai).
                   </Notice>
+                ) : null}
+                {preview.payoutChanges.length > 0 ? (
+                  <div className="rounded-xl bg-slate-50 px-4 py-3 text-tremor-label text-slate-600">
+                    <p className="font-medium text-slate-800">Riwayat perubahan tanggal transfer</p>
+                    <ul className="mt-1.5 space-y-2">
+                      {preview.payoutChanges.map((c) => (
+                        <li key={c.id}>
+                          <span className="tabular">
+                            {formatDate(c.fromDate)} → <span className="font-medium text-slate-800">{formatDate(c.toDate)}</span>
+                          </span>{" "}
+                          · {c.changedByName}, {formatDateTime(c.createdAt)}
+                          <p className="text-slate-500">{c.reason}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ) : null}
                 {preview.heldReadings > 0 && preview.status !== "CLOSED" ? (
                   <Notice tone="blue" icon={Info}>

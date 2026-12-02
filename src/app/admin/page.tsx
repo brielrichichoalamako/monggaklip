@@ -62,7 +62,7 @@ export default async function AdminOverviewPage() {
           href="/admin/campaigns"
         />
         <KpiCard
-          label="Saldo clipper (belum ditarik)"
+          label={TERMS.balanceAvailable}
           value={formatIDR(o.clipperBalance)}
           hint={
             accrued.amount > 0
@@ -74,9 +74,9 @@ export default async function AdminOverviewPage() {
           href="/admin/clippers"
         />
         <KpiCard
-          label="Pencairan menunggu"
+          label={TERMS.pendingTransfer}
           value={formatIDR(o.pendingPayoutAmount)}
-          hint={`${o.pendingPayoutCount} permintaan · total dicairkan ${formatIDR(o.totalPaidOut)}`}
+          hint={`${o.pendingPayoutCount} permintaan · ${TERMS.paidOut.toLowerCase()} ${formatIDR(o.totalPaidOut)}`}
           icon={<Wallet className="h-4 w-4" />}
           tone="amber"
           href="/admin/payouts?status=PENDING"

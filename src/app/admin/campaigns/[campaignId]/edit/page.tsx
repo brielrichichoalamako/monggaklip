@@ -7,6 +7,7 @@ import { CampaignForm } from "@/components/admin/CampaignForm";
 import { campaignToFormInitial } from "@/components/admin/campaign-form-values";
 import { requireRole } from "@/lib/auth/session";
 import { getCampaign, hasRecordedEarnings } from "@/services/campaigns";
+import { getPlatformConfig } from "@/services/platformConfig";
 
 export const metadata = { title: "Edit kampanye" };
 
@@ -15,6 +16,7 @@ export default async function EditCampaignPage({ params }: { params: { campaignI
   const campaign = await getCampaign(params.campaignId);
   if (!campaign) notFound();
   const settlementLocked = await hasRecordedEarnings(campaign.id);
+  const { row: platform } = await getPlatformConfig();
 
   return (
     <>
@@ -29,7 +31,7 @@ export default async function EditCampaignPage({ params }: { params: { campaignI
       />
       <Card>
         <CardBody className="p-4 sm:p-6">
-          <CampaignForm initial={campaignToFormInitial(campaign, settlementLocked)} />
+          <CampaignForm initial={campaignToFormInitial(campaign, settlementLocked)} cutoffDay={platform.cutoffDayOfMonth} />
         </CardBody>
       </Card>
     </>

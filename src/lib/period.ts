@@ -156,6 +156,43 @@ export function isClosablePeriod(key: string, now = new Date(), cutoffDay: numbe
   return now.getTime() >= periodRange(key, cutoffDay).end.getTime();
 }
 
+/** Tanggal kalender WIB sehari setelah `date`, format "YYYY-MM-DD". */
+export function nextCalendarYmd(date: Date): string {
+  const { y, m, d } = localYmd(date);
+  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(next.getUTCDate()).padStart(2, "0")}`;
+}
+
+const YMD_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+/** Tanggal WIB dalam format "YYYY-MM-DD". */
+export function ymdOf(date: Date): string {
+  const { y, m, d } = localYmd(date);
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/**
+ * "YYYY-MM-DD" (tanggal WIB) -> pukul 09:00 WIB pada tanggal tersebut, sama dengan jadwal default.
+ * Mengembalikan null jika format salah atau tanggal tidak ada (misal 31 Februari).
+ */
+export function payoutDateAt(ymd: string): Date | null {
+  const midnight = localDayStart(ymd);
+  if (!midnight) return null;
+  return new Date(midnight.getTime() + 9 * 60 * 60 * 1000);
+}
+
+/** Awal hari (00:00) di zona waktu aplikasi. Null jika format salah atau tanggal tidak ada. */
+export function localDayStart(ymd: string): Date | null {
+  if (!YMD_PATTERN.test(ymd)) return null;
+  const y = Number(ymd.slice(0, 4));
+  const m = Number(ymd.slice(5, 7));
+  const d = Number(ymd.slice(8, 10));
+  const midnight = localMidnightUtc(y, m, d);
+  const check = localYmd(midnight);
+  if (check.y !== y || check.m !== m || check.d !== d) return null;
+  return midnight;
+}
+
 /** Daftar `count` periode terakhir, dari yang terlama sampai bulan berjalan. */
 export function recentPeriodKeys(count: number, now = new Date(), cutoffDay: number | null = null): string[] {
   const current = periodKeyOf(now, cutoffDay);

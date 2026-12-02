@@ -18,6 +18,7 @@ import {
   PanelsTopLeft,
   Settings,
   ShieldCheck,
+  UserRound,
   Users,
   Wallet,
   X,
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/ui/brand";
 import { Skeleton } from "@/components/ui/skeleton";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { useBadges } from "@/components/shell/BadgesProvider";
 import { PanduanTrigger } from "@/components/clipper/PanduanGuide";
 import { cn } from "@/lib/utils";
@@ -60,6 +62,7 @@ const NAV: Record<ShellVariant, NavGroup[]> = {
       items: [
         { href: "/admin/clippers", label: "Clipper", icon: Users },
         { href: "/admin/admins", label: "Admin", icon: ShieldCheck },
+        { href: "/admin/profil", label: "Profil saya", icon: UserRound },
         { href: "/admin/landing", label: "Konten landing", icon: PanelsTopLeft },
         { href: "/admin/settings", label: "Pengaturan", icon: Settings },
       ],
@@ -79,7 +82,7 @@ const NAV: Record<ShellVariant, NavGroup[]> = {
   ],
 };
 
-type ShellUser = { name: string; email: string; roleLabel: string };
+type ShellUser = { name: string; email: string; avatarUrl?: string | null; roleLabel: string };
 
 function isActive(pathname: string, item: NavItem) {
   return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -139,18 +142,11 @@ function NavList({ variant, onNavigate }: { variant: ShellVariant; onNavigate?: 
 /** showGuide: ikon panduan di kartu akun. Hanya untuk sidebar desktop; di HP ikonnya ada di top bar. */
 function UserFooter({ user, showGuide = false }: { user: ShellUser; showGuide?: boolean }) {
   const [leaving, setLeaving] = useState(false);
-  const initials = user.name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? "")
-    .join("");
   return (
     <div className="p-3">
       <div className="rounded-2xl bg-white p-3 ring-1 ring-slate-200/80">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
-            {initials || "U"}
-          </span>
+          <UserAvatar name={user.name} avatarUrl={user.avatarUrl} size="sm" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-slate-900">{user.name}</p>
             <p className="truncate text-xs text-slate-500">{user.email}</p>
@@ -201,12 +197,6 @@ export function MobileNav({ variant, user, brand }: { variant: ShellVariant; use
   const home = variant === "admin" ? "/admin" : "/dashboard";
   const totalBadges = Object.values(badges).reduce((a, b) => a + b, 0);
   const isAdmin = variant === "admin";
-  const initials =
-    user.name
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? "")
-      .join("") || "U";
   // Judul halaman aktif (untuk top bar admin): kecocokan href terpanjang.
   const activeLabel = NAV[variant]
     .flatMap((g) => g.items)
@@ -239,10 +229,10 @@ export function MobileNav({ variant, user, brand }: { variant: ShellVariant; use
           <div className="flex items-center gap-2">
             <PanduanTrigger />
             <RadixDialog.Trigger
-              className="relative flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white"
+              className="relative flex h-10 w-10 items-center justify-center rounded-full"
               aria-label={totalBadges > 0 ? "Buka menu akun (ada yang perlu dilengkapi)" : "Buka menu akun"}
             >
-              {initials}
+              <UserAvatar name={user.name} avatarUrl={user.avatarUrl} size="md" />
               {totalBadges > 0 ? (
                 <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-amber-500 ring-2 ring-[#f4f6f8]" aria-hidden />
               ) : null}

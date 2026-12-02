@@ -7,6 +7,7 @@ import { paginate, type Paginated } from "@/lib/pagination";
 import { assertValidObjectKey, MediaValidationError } from "@/lib/storage/media";
 import { EARNING_LEDGER_TYPES, type PayoutStatus } from "@/lib/constants";
 import type { BankAccountInput } from "@/lib/validations/payout";
+import { periodLabel } from "@/lib/period";
 import { getPlatformConfig } from "@/services/platformConfig";
 
 export type BankSnapshot = { bankName: string; accountNumber: string; accountHolderName: string };
@@ -23,9 +24,43 @@ export function parseBankSnapshot(raw: string): BankSnapshot | null {
   return null;
 }
 
+/**
+ * Dana yang ditahan per clipper: penarikan PENDING yang belum punya baris WITHDRAW_DEBIT di ledger.
+ * Dana ini masih ada di ledger sampai admin menyelesaikan transfer, tetapi tidak boleh dipakai lagi.
+ * Penarikan PENDING lama (dibuat saat ledger masih dipotong di awal) sudah punya WITHDRAW_DEBIT sehingga tidak dihitung ganda.
+ * Tanpa `userIds`, dihitung untuk semua clipper.
+ */
+export async function getHeldAmounts(
+  userIds?: string[],
+  tx: Prisma.TransactionClient = prisma,
+): Promise<Map<string, number>> {
+  const held = new Map<string, number>();
+  if (userIds && userIds.length === 0) return held;
+
+  const pending = await tx.payoutRequest.findMany({
+    where: { status: "PENDING", ...(userIds ? { userId: { in: userIds } } : {}) },
+    select: { id: true, userId: true, amountRequested: true },
+  });
+  if (pending.length === 0) return held;
+
+  const debits = await tx.walletLedger.findMany({
+    where: { type: "WITHDRAW_DEBIT", referenceId: { in: pending.map((p) => p.id) } },
+    select: { referenceId: true },
+  });
+  const debited = new Set(debits.map((d) => d.referenceId));
+
+  for (const p of pending) {
+    if (debited.has(p.id)) continue;
+    held.set(p.userId, roundMoney((held.get(p.userId) ?? 0) + Number(p.amountRequested)));
+  }
+  return held;
+}
+
+/** Saldo tersedia = jumlah ledger dikurangi dana yang sedang ditahan untuk penarikan yang belum selesai. */
 export async function getBalance(userId: string, tx: Prisma.TransactionClient = prisma): Promise<number> {
   const agg = await tx.walletLedger.aggregate({ where: { userId }, _sum: { amount: true } });
-  return roundMoney(Number(agg._sum.amount ?? 0));
+  const held = await getHeldAmounts([userId], tx);
+  return roundMoney(Number(agg._sum.amount ?? 0) - (held.get(userId) ?? 0));
 }
 
 export type WalletSummary = {
@@ -52,12 +87,58 @@ export async function getWalletSummary(userId: string): Promise<WalletSummary> {
   };
 }
 
+export type HeldPayout = { id: string; amountRequested: number; createdAt: Date; description: string };
+
+/** Keterangan penarikan: "Pencairan otomatis Desember 2026 ke BCA ••••2423" atau "Penarikan ke BCA ••••2423". */
+function describePayout(payout: { periodKey: string | null; bankSnapshot: string }): string {
+  const bank = parseBankSnapshot(payout.bankSnapshot);
+  const target = bank ? ` ke ${bank.bankName} ${maskAccount(bank.accountNumber)}` : "";
+  return payout.periodKey ? `Pencairan otomatis ${periodLabel(payout.periodKey)}${target}` : `Penarikan${target}`;
+}
+
+/**
+ * Riwayat saldo. Baris penarikan/pengembalian membawa status payout terkait, jadi clipper bisa membedakan
+ * "menunggu transfer" dari "sudah dicairkan". Penarikan yang dananya masih ditahan (belum ada baris ledger)
+ * dikembalikan terpisah di `held` dan hanya diisi pada halaman pertama.
+ */
 export async function listLedger(userId: string, page: number) {
   const where = { userId };
   const total = await prisma.walletLedger.count({ where });
   const pg = paginate(page, total);
-  const items = await prisma.walletLedger.findMany({ where, orderBy: { createdAt: "desc" }, skip: pg.skip, take: pg.take });
-  return { items, total, page: pg.page, pageCount: pg.pageCount };
+  const rows = await prisma.walletLedger.findMany({ where, orderBy: { createdAt: "desc" }, skip: pg.skip, take: pg.take });
+
+  const refIds = [...new Set(rows.flatMap((r) => (r.referenceId && r.type.startsWith("WITHDRAW") ? [r.referenceId] : [])))];
+  const payoutRows = refIds.length
+    ? await prisma.payoutRequest.findMany({ where: { id: { in: refIds } }, select: { id: true, status: true } })
+    : [];
+  const statusById = new Map(payoutRows.map((p) => [p.id, p.status as PayoutStatus]));
+  const items = rows.map((r) => ({
+    ...r,
+    payoutStatus: (r.referenceId && r.type.startsWith("WITHDRAW") ? statusById.get(r.referenceId) : undefined) ?? null,
+  }));
+
+  let held: HeldPayout[] = [];
+  if (pg.page === 1) {
+    const heldMap = await getHeldAmounts([userId]);
+    if ((heldMap.get(userId) ?? 0) > 0) {
+      const pending = await prisma.payoutRequest.findMany({ where: { userId, status: "PENDING" }, orderBy: { createdAt: "desc" } });
+      const debits = await prisma.walletLedger.findMany({
+        where: { userId, type: "WITHDRAW_DEBIT", referenceId: { in: pending.map((p) => p.id) } },
+        select: { referenceId: true },
+      });
+      const debited = new Set(debits.map((d) => d.referenceId));
+      held = pending
+        .filter((p) => !debited.has(p.id))
+        .map((p) => ({
+          id: p.id,
+          amountRequested: Number(p.amountRequested),
+          createdAt: p.createdAt,
+          description: describePayout(p),
+        }));
+    }
+  }
+
+  return { items, held, total, page: pg.page, pageCount: pg.pageCount };
 }
 
 export async function getBankAccount(userId: string) {
@@ -73,7 +154,17 @@ export async function upsertBankAccount(userId: string, input: BankAccountInput)
 }
 
 /**
- * Ajukan penarikan. Saldo langsung dikunci dengan WITHDRAW_DEBIT agar tidak bisa ditarik dua kali.
+ * Apakah dana penarikan ini sudah dipotong dari ledger? Penarikan lama (dibuat sebelum dana "ditahan")
+ * sudah punya WITHDRAW_DEBIT sejak diajukan; penarikan baru baru dipotong saat admin menyelesaikan transfer.
+ */
+async function hasWithdrawDebit(tx: Prisma.TransactionClient, payoutId: string): Promise<boolean> {
+  const row = await tx.walletLedger.findFirst({ where: { type: "WITHDRAW_DEBIT", referenceId: payoutId }, select: { id: true } });
+  return row !== null;
+}
+
+/**
+ * Ajukan penarikan. Dana langsung ditahan (tidak bisa ditarik dua kali dan tidak masuk saldo tersedia),
+ * tetapi ledger baru dipotong dengan WITHDRAW_DEBIT saat admin menandai transfer selesai (lihat reviewPayout).
  * Baris User dikunci FOR UPDATE supaya dua permintaan bersamaan tidak sama-sama lolos cek saldo.
  */
 export async function requestPayout(userId: string, amountInput: number) {
@@ -111,15 +202,6 @@ export async function requestPayout(userId: string, amountInput: number) {
         netTransferAmount: net,
         bankSnapshot: JSON.stringify(snapshot),
         status: "PENDING",
-      },
-    });
-    await tx.walletLedger.create({
-      data: {
-        userId,
-        type: "WITHDRAW_DEBIT",
-        amount: withdrawDebitAmount(amount),
-        referenceId: payout.id,
-        description: `Penarikan ke ${bank.bankName} ${maskAccount(bank.accountNumber)}`,
       },
     });
     return payout;
@@ -166,6 +248,18 @@ export async function reviewPayout(
           processedAt: now,
         },
       });
+      // Transfer selesai: baru sekarang dana benar-benar keluar dari ledger (kecuali penarikan lama yang sudah dipotong di awal).
+      if (!(await hasWithdrawDebit(tx, payout.id))) {
+        await tx.walletLedger.create({
+          data: {
+            userId: payout.userId,
+            type: "WITHDRAW_DEBIT",
+            amount: withdrawDebitAmount(Number(payout.amountRequested)),
+            referenceId: payout.id,
+            description: describePayout(payout),
+          },
+        });
+      }
       return { ...updated, user: payout.user };
     }
 
@@ -173,22 +267,25 @@ export async function reviewPayout(
       where: { id: payoutId },
       data: { status: "REJECTED", adminNotes: decision.adminNotes, processedAt: now },
     });
-    await tx.walletLedger.create({
-      data: {
-        userId: payout.userId,
-        type: "WITHDRAW_REFUND",
-        amount: roundMoney(Number(payout.amountRequested)),
-        referenceId: payout.id,
-        description: "Pengembalian penarikan yang ditolak",
-      },
-    });
+    // Dana hanya perlu dikembalikan jika sebelumnya sudah dipotong dari ledger; kalau hanya ditahan, cukup dilepas.
+    if (await hasWithdrawDebit(tx, payout.id)) {
+      await tx.walletLedger.create({
+        data: {
+          userId: payout.userId,
+          type: "WITHDRAW_REFUND",
+          amount: roundMoney(Number(payout.amountRequested)),
+          referenceId: payout.id,
+          description: "Pengembalian penarikan yang ditolak",
+        },
+      });
+    }
     return { ...updated, user: payout.user };
   });
 }
 
 /**
- * Clipper membatalkan penarikan yang belum diproses admin. Status jadi REJECTED dan saldo dikembalikan
- * lewat WITHDRAW_REFUND (ledger tetap hanya INSERT). Baris payout dikunci supaya tidak bentrok dengan review admin.
+ * Clipper membatalkan penarikan yang belum diproses admin. Status jadi REJECTED dan dana yang ditahan dilepas;
+ * jika dananya sudah terpotong di ledger (penarikan lama), saldo dikembalikan lewat WITHDRAW_REFUND (ledger tetap hanya INSERT). Baris payout dikunci supaya tidak bentrok dengan review admin.
  */
 export async function cancelPayout(userId: string, payoutId: string) {
   return prisma.$transaction(async (tx) => {
@@ -201,15 +298,17 @@ export async function cancelPayout(userId: string, payoutId: string) {
       where: { id: payoutId },
       data: { status: "REJECTED", adminNotes: "Dibatalkan oleh clipper", processedAt: new Date() },
     });
-    await tx.walletLedger.create({
-      data: {
-        userId,
-        type: "WITHDRAW_REFUND",
-        amount: roundMoney(Number(payout.amountRequested)),
-        referenceId: payout.id,
-        description: "Pengembalian penarikan yang dibatalkan",
-      },
-    });
+    if (await hasWithdrawDebit(tx, payout.id)) {
+      await tx.walletLedger.create({
+        data: {
+          userId,
+          type: "WITHDRAW_REFUND",
+          amount: roundMoney(Number(payout.amountRequested)),
+          referenceId: payout.id,
+          description: "Pengembalian penarikan yang dibatalkan",
+        },
+      });
+    }
     return { amount: Number(payout.amountRequested) };
   });
 }

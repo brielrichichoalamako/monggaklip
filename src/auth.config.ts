@@ -19,7 +19,13 @@ export const authConfig = {
 
       if (pathname.startsWith("/admin")) {
         if (!isLoggedIn) return false;
-        if (role !== "ADMIN") return NextResponse.redirect(new URL("/dashboard", request.nextUrl));
+        // Jangan lempar clipper ke /dashboard: layout dashboard bisa me-redirect balik dan loop.
+        if (role !== "ADMIN") return NextResponse.redirect(new URL("/akses-ditolak", request.nextUrl));
+        return true;
+      }
+
+      if (pathname.startsWith("/akses-ditolak")) {
+        if (!isLoggedIn) return false;
         return true;
       }
 
@@ -29,15 +35,8 @@ export const authConfig = {
         return true;
       }
 
-      // Halaman tamu: kalau sudah login, arahkan ke area yang sesuai.
-      if (pathname === "/login" || pathname === "/register") {
-        if (isLoggedIn) {
-          const target = role === "ADMIN" ? "/admin" : "/dashboard";
-          return NextResponse.redirect(new URL(target, request.nextUrl));
-        }
-        return true;
-      }
-
+      // Redirect tamu dari /login dan /register dilakukan di Server Component (cek DB),
+      // bukan di edge middleware, supaya cookie JWT basi tidak memicu redirect loop.
       return true;
     },
     session({ session, token }) {

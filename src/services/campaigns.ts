@@ -75,7 +75,7 @@ export function toCampaignView(c: CampaignWithRates): CampaignView {
     cutoffDays: c.cutoffDays,
     endDate: c.endDate,
     status: asStatus(c.status),
-    settlementMode: c.settlementMode === "MONTHLY" ? "MONTHLY" : "PER_VIDEO",
+    settlementMode: "MONTHLY",
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
     rates,
@@ -158,9 +158,6 @@ export async function updateCampaign(id: string, input: CampaignInput): Promise<
     if (!current) throw new ServiceError("Kampanye tidak ditemukan", 404);
     if (input.totalBudget < Number(current.usedBudget)) {
       throw new ServiceError("Total budget tidak boleh lebih kecil dari budget yang sudah terpakai");
-    }
-    if (data.settlementMode !== current.settlementMode && (await hasRecordedEarnings(id, tx))) {
-      throw new ServiceError("Cara pembayaran tidak bisa diubah karena sudah ada pendapatan tercatat");
     }
 
     await tx.campaign.update({ where: { id }, data });

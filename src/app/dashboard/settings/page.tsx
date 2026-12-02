@@ -1,8 +1,10 @@
 import { Info } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
-import { BankAccountForm, ProfileForm, SocialAccountsManager } from "@/components/clipper/SettingsForms";
+import { ProfileForm } from "@/components/profile/ProfileForm";
+import { BankAccountForm, SocialAccountsManager } from "@/components/clipper/SettingsForms";
 import { requireRole } from "@/lib/auth/session";
+import { resolveAvatarUrl } from "@/lib/avatar";
 import { prisma } from "@/lib/prisma";
 import { getProfile } from "@/services/clippers";
 import { getBankAccount } from "@/services/wallet";
@@ -28,7 +30,18 @@ export default async function ClipperSettingsPage() {
         <Card>
           <CardHeader title="Profil" />
           <CardBody>
-            <ProfileForm initial={{ name: profile?.name ?? user.name, email: user.email, whatsapp: profile?.whatsapp ?? "" }} />
+            <ProfileForm
+              endpoint="/api/clipper/profile"
+              idPrefix="clipper-profile"
+              whatsappRequired
+              whatsappHint="Wajib. Dipakai admin jika ada kendala pembayaran."
+              initial={{
+                name: profile?.name ?? user.name,
+                email: user.email,
+                whatsapp: profile?.whatsapp ?? "",
+                avatarUrl: resolveAvatarUrl(profile?.image ?? user.image, user.id),
+              }}
+            />
           </CardBody>
         </Card>
 

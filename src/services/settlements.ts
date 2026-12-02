@@ -3,21 +3,23 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { paginate } from "@/lib/pagination";
 import { ServiceError } from "@/lib/errors";
-import { computeNetTransfer, roundMoney, withdrawDebitAmount } from "@/lib/finance";
+import { computeNetTransfer, roundMoney } from "@/lib/finance";
 import {
   cutoffTimestampOf,
   isClosablePeriod,
   isPeriodKey,
+  payoutDateAt,
   periodKeyOf,
   periodLabel,
   periodRange,
   previousPeriodKey,
   scheduledPayoutDate,
+  shiftPeriodKey,
 } from "@/lib/period";
 import type { SettlementPeriodStatus } from "@/lib/constants";
 import { getPlatformConfig } from "@/services/platformConfig";
 import { notifyMonthlySettlement } from "@/services/notifications";
-import { getBalance, maskAccount, type BankSnapshot } from "@/services/wallet";
+import { getBalance, getHeldAmounts, type BankSnapshot } from "@/services/wallet";
 
 /**
  * Tutup buku bulanan + Auto-Payout kolektif.
@@ -29,7 +31,8 @@ import { getBalance, maskAccount, type BankSnapshot } from "@/services/wallet";
  *   1. Fase 1: Pendapatan UNSETTLED periode tersebut dipindah ke saldo (WalletLedger MONTHLY_CREDIT)
  *      dan dicatat sebagai MonthlySettlement + MonthlySettlementItem per kampanye.
  *   2. Fase 2: Setiap clipper dengan saldo tersedia >= minWithdrawAmount dan rekening sudah terisi
- *      otomatis dibuatkan satu PayoutRequest (PENDING) + WalletLedger (WITHDRAW_DEBIT).
+ *      otomatis dibuatkan satu PayoutRequest (PENDING). Dananya ditahan (tidak masuk saldo tersedia);
+ *      WalletLedger WITHDRAW_DEBIT baru dicatat saat admin menandai transfer selesai.
  *      Saldo < minWithdrawAmount atau tanpa rekening otomatis rollover di dompet ke periode berikutnya.
  * - Setiap clipper diproses dalam transaksinya sendiri (FOR UPDATE) dan idempoten jika diulang.
  */
@@ -264,6 +267,15 @@ export type PreviewClipperRow = {
   campaigns: Array<{ campaignId: string; title: string; submissions: number; views: number; amount: number }>;
 };
 
+export type PayoutChangeView = {
+  id: string;
+  fromDate: Date;
+  toDate: Date;
+  reason: string;
+  changedByName: string;
+  createdAt: Date;
+};
+
 export type PeriodPreview = {
   periodKey: string;
   label: string;
@@ -276,6 +288,8 @@ export type PeriodPreview = {
   pendingReadings: number;
   /** Views yang ditahan admin. Tidak menghalangi tutup buku; jika disetujui nanti, masuk ke periode berikutnya. */
   heldReadings: number;
+  /** Riwayat perubahan target tanggal transfer periode ini, terbaru di atas. */
+  payoutChanges: PayoutChangeView[];
   /** Clipper di halaman yang sedang dibuka. */
   rows: PreviewClipperRow[];
   /** Semua clipper pada periode ini, bukan hanya halaman ini. */
@@ -314,7 +328,7 @@ export async function previewPeriod(key: string, page = 1, now = new Date()): Pr
   const current = periodKeyOf(now, cutoffDay);
   const prev = previousPeriodKey(current);
 
-  const [period, unsettled, settled, periodPayouts, pendingReadings, heldReadings, rolloverEligible] = await Promise.all([
+  const [period, unsettled, settled, periodPayouts, pendingReadings, heldReadings, rolloverEligible, payoutChangeRows] = await Promise.all([
     prisma.settlementPeriod.findUnique({ where: { periodKey: key } }),
     prisma.$queryRaw<ClipperSumRow[]>`
       SELECT c.clipperId AS clipperId, SUM(s.deltaViews) AS v, SUM(s.calculatedEarnings) AS e
@@ -332,6 +346,12 @@ export async function previewPeriod(key: string, page = 1, now = new Date()): Pr
     countMonthlyReadings(key, "PENDING", cutoffDay),
     countMonthlyReadings(key, "HELD", cutoffDay),
     listRolloverEligibleClippers(minWithdraw),
+    prisma.settlementPayoutChange.findMany({
+      where: { periodKey: key },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      include: { changedBy: { select: { name: true } } },
+    }),
   ]);
 
   const status = asPeriodStatus(period?.status);
@@ -375,7 +395,10 @@ export async function previewPeriod(key: string, page = 1, now = new Date()): Pr
         ])
       : [[], [], []];
 
-  const balanceMap = new Map(balances.map((b) => [b.userId, fromCents(toCents(b._sum.amount))]));
+  const heldMap = await getHeldAmounts(allIds);
+  const balanceMap = new Map(
+    balances.map((b) => [b.userId, fromCents(toCents(b._sum.amount) - toCents(heldMap.get(b.userId)))]),
+  );
   const bankSet = new Set(bankRows.map((b) => b.userId));
   const pendingPayoutSet = new Set(pendingPayouts.map((p) => p.userId));
   const periodPayoutMap = new Map(periodPayouts.map((p) => [p.userId, p]));
@@ -441,6 +464,14 @@ export async function previewPeriod(key: string, page = 1, now = new Date()): Pr
     minWithdrawAmount: minWithdraw,
     pendingReadings,
     heldReadings,
+    payoutChanges: payoutChangeRows.map((c) => ({
+      id: c.id,
+      fromDate: c.fromDate,
+      toDate: c.toDate,
+      reason: c.reason,
+      changedByName: c.changedBy.name,
+      createdAt: c.createdAt,
+    })),
     rows,
     clipperCount: ordered.length,
     page: pg.page,
@@ -674,7 +705,7 @@ async function autoCreatePayoutForClipper(
       accountHolderName: bank.accountHolderName,
     };
 
-    const payout = await tx.payoutRequest.create({
+    await tx.payoutRequest.create({
       data: {
         userId: clipperId,
         periodKey: key,
@@ -688,16 +719,7 @@ async function autoCreatePayoutForClipper(
       },
     });
 
-    await tx.walletLedger.create({
-      data: {
-        userId: clipperId,
-        type: "WITHDRAW_DEBIT",
-        amount: withdrawDebitAmount(balance),
-        referenceId: payout.id,
-        description: `Pencairan otomatis ${periodLabel(key)} ke ${bank.bankName} ${maskAccount(bank.accountNumber)}`,
-      },
-    });
-
+    // Dana ditahan (bukan dipotong dari ledger). WITHDRAW_DEBIT baru dicatat saat admin menyelesaikan transfer (reviewPayout).
     return { kind: "CREATED", amount: balance, net };
   });
 }
@@ -714,8 +736,45 @@ export type CloseSummary = {
   closed: boolean;
 };
 
+/**
+ * Jadwal tutup buku berikutnya yang masih terbuka.
+ * Jika periode kalender saat ini sudah ditutup lebih awal, lompat ke periode sesudahnya.
+ */
+export async function nextOpenSchedule(now = new Date()): Promise<{ periodKey: string; cutoffAt: Date; payoutAt: Date }> {
+  const cfg = await getPlatformConfig();
+  const cutoffDay = cfg.row.cutoffDayOfMonth;
+  const payoutDay = cfg.row.payoutDayOfMonth;
+  let key = periodKeyOf(now, cutoffDay);
+
+  for (let i = 0; i < 6; i++) {
+    const row = await prisma.settlementPeriod.findUnique({
+      where: { periodKey: key },
+      select: { status: true, payoutScheduledFor: true },
+    });
+    if (!row || row.status === "OPEN") {
+      return {
+        periodKey: key,
+        cutoffAt: cutoffTimestampOf(key, cutoffDay),
+        payoutAt: row?.payoutScheduledFor ?? scheduledPayoutDate(key, payoutDay, cutoffDay),
+      };
+    }
+    key = shiftPeriodKey(key, 1);
+  }
+
+  return {
+    periodKey: key,
+    cutoffAt: cutoffTimestampOf(key, cutoffDay),
+    payoutAt: scheduledPayoutDate(key, payoutDay, cutoffDay),
+  };
+}
+
 /** Tutup buku satu periode + buat antrean auto-payout kolektif. Aman dipanggil ulang (idempoten). */
-export async function closePeriod(key: string, adminId: string, now = new Date()): Promise<CloseSummary> {
+export async function closePeriod(
+  key: string,
+  adminId: string,
+  now = new Date(),
+  options?: { early?: boolean },
+): Promise<CloseSummary> {
   if (!isPeriodKey(key)) throw new ServiceError("Periode tidak valid", 400);
   if (activeClosures.has(key)) throw new ServiceError(`Tutup buku ${periodLabel(key)} sedang berjalan. Coba lagi sebentar lagi.`, 409);
 
@@ -727,18 +786,36 @@ export async function closePeriod(key: string, adminId: string, now = new Date()
     const minWithdraw = Number(cfg.row.minWithdrawAmount);
     const adminFee = Number(cfg.row.adminTransferFee);
 
-    if (!isClosablePeriod(key, now, cutoffDay)) {
-      throw new ServiceError("Periode ini belum melewati batas tanggal tutup buku");
+    const currentKey = periodKeyOf(now, cutoffDay);
+    const existing = await prisma.settlementPeriod.findUnique({ where: { periodKey: key } });
+    if (existing?.status === "CLOSED") throw new ServiceError(`Buku ${periodLabel(key)} sudah ditutup`);
+
+    const due = isClosablePeriod(key, now, cutoffDay);
+    const allowEarly = options?.early === true && key === currentKey;
+    if (!due && existing?.status !== "CLOSING" && !allowEarly) {
+      throw new ServiceError(
+        key === currentKey
+          ? "Periode ini belum melewati batas tanggal tutup buku. Gunakan Tutup buku sekarang untuk menutup periode berjalan lebih awal."
+          : "Periode ini belum melewati batas tanggal tutup buku",
+      );
     }
 
-    const cutoffAt = cutoffTimestampOf(key, cutoffDay);
-    const payoutScheduledFor = scheduledPayoutDate(key, payoutDay, cutoffDay);
+    const scheduledCutoff = cutoffTimestampOf(key, cutoffDay);
+    const cutoffAt =
+      !due && existing?.status === "CLOSING" && existing.cutoffAt && existing.cutoffAt.getTime() <= now.getTime()
+        ? existing.cutoffAt
+        : !due
+          ? now
+          : scheduledCutoff;
+    const defaultPayoutAt = scheduledPayoutDate(key, payoutDay, cutoffDay);
 
-    await prisma.settlementPeriod.upsert({
+    // Jika admin sudah mengubah target transfer periode ini, pertahankan nilai itu (jangan timpa dengan jadwal default).
+    const periodRow = await prisma.settlementPeriod.upsert({
       where: { periodKey: key },
       update: {},
-      create: { periodKey: key, status: "OPEN", cutoffAt, payoutScheduledFor },
+      create: { periodKey: key, status: "OPEN", cutoffAt, payoutScheduledFor: defaultPayoutAt },
     });
+    const payoutScheduledFor = periodRow.payoutScheduledFor ?? defaultPayoutAt;
 
     await prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM SettlementPeriod WHERE periodKey = ${key} FOR UPDATE`;
@@ -843,6 +920,51 @@ export async function closePeriod(key: string, adminId: string, now = new Date()
   } finally {
     activeClosures.delete(key);
   }
+}
+
+/**
+ * Ubah target tanggal transfer untuk SATU periode (tidak mengubah aturan global).
+ * Tanggal harus setelah batas tutup buku periode tersebut. Setiap perubahan dicatat di SettlementPayoutChange.
+ * Catatan: antrean pencairan (PayoutRequest) tidak memuat tanggal, jadi perubahan ini hanya mengubah target yang tercatat.
+ */
+export async function updatePeriodPayoutDate(
+  key: string,
+  payoutDate: string,
+  reason: string,
+  adminId: string,
+): Promise<{ periodKey: string; fromDate: Date; toDate: Date }> {
+  if (!isPeriodKey(key)) throw new ServiceError("Periode tidak valid", 404);
+  const toDate = payoutDateAt(payoutDate);
+  if (!toDate) throw new ServiceError("Tanggal transfer tidak valid", 400);
+
+  const cfg = await getPlatformConfig();
+  const cutoffDay = cfg.row.cutoffDayOfMonth;
+  const scheduledCutoff = cutoffTimestampOf(key, cutoffDay);
+  const existing = await prisma.settlementPeriod.findUnique({ where: { periodKey: key } });
+  const boundary =
+    existing?.cutoffAt && existing.cutoffAt.getTime() < scheduledCutoff.getTime() ? existing.cutoffAt : scheduledCutoff;
+  if (toDate.getTime() <= boundary.getTime()) {
+    throw new ServiceError("Tanggal transfer harus setelah batas tutup buku periode ini", 400);
+  }
+  const defaultPayoutAt = scheduledPayoutDate(key, cfg.row.payoutDayOfMonth, cutoffDay);
+
+  return prisma.$transaction(async (tx) => {
+    const period = await tx.settlementPeriod.upsert({
+      where: { periodKey: key },
+      update: {},
+      create: { periodKey: key, status: "OPEN", cutoffAt: scheduledCutoff, payoutScheduledFor: defaultPayoutAt },
+    });
+    const fromDate = period.payoutScheduledFor ?? defaultPayoutAt;
+    if (fromDate.getTime() === toDate.getTime()) {
+      throw new ServiceError("Tanggal transfer sama dengan jadwal saat ini", 400);
+    }
+
+    await tx.settlementPeriod.update({ where: { periodKey: key }, data: { payoutScheduledFor: toDate } });
+    await tx.settlementPayoutChange.create({
+      data: { periodKey: key, fromDate, toDate, reason, changedById: adminId },
+    });
+    return { periodKey: key, fromDate, toDate };
+  });
 }
 
 export type ScheduledCutoffResult = {

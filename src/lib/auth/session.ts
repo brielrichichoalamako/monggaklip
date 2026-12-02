@@ -9,6 +9,7 @@ export type CurrentUser = {
   id: string;
   name: string;
   email: string;
+  image: string | null;
   role: Role;
 };
 
@@ -23,22 +24,29 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, name: true, email: true, role: true, isActive: true, emailVerified: true },
+    select: { id: true, name: true, email: true, image: true, role: true, isActive: true, emailVerified: true },
   });
   if (!user || !user.isActive || !user.emailVerified) return null;
 
-  return { id: user.id, name: user.name, email: user.email, role: user.role as Role };
+  return { id: user.id, name: user.name, email: user.email, image: user.image, role: user.role as Role };
 });
 
 export async function requireUser(): Promise<CurrentUser> {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  // Lewat clear-session agar cookie JWT basi ikut terhapus sebelum masuk /login.
+  if (!user) redirect("/api/auth/clear-session");
   return user;
 }
 
 export async function requireRole(role: Role): Promise<CurrentUser> {
   const user = await requireUser();
-  if (user.role !== role) redirect(user.role === "ADMIN" ? "/admin" : "/dashboard");
+  if (user.role !== role) {
+    // Admin yang nyasar ke area clipper tetap pulang ke panelnya.
+    // Clipper yang membuka /admin tidak dilempar ke /dashboard, supaya tidak tabrakan
+    // dengan middleware (JWT admin vs data clipper) yang me-redirect balik.
+    if (user.role === "ADMIN") redirect("/admin");
+    redirect("/akses-ditolak");
+  }
   return user;
 }
 

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ExternalLink, Gauge, KeyRound, ReceiptText, Rocket } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -42,7 +43,7 @@ export function ScrapingProviderCard({
             </p>
           </div>
           <Progress className="mt-2" value={dailyLimit > 0 ? dailyUsed / dailyLimit : 1} />
-          <p className="mt-1.5 text-tremor-label text-slate-500">Batas harian dari aplikasi ini. Ubah lewat tombol Edit pada pengaturan platform.</p>
+          <p className="mt-1.5 text-tremor-label text-slate-500">Batas harian dari aplikasi ini. Ubah lewat Edit pada kebijakan pengecekan.</p>
         </div>
 
         <div>
@@ -62,11 +63,25 @@ export function ScrapingProviderCard({
             </>
           ) : (
             <p className="mt-1 text-tremor-default text-slate-500">
-              {usage.status === "NO_TOKEN"
-                ? "Token Apify belum diisi. Isi di Kredensial server, lalu sisa kredit akan tampil di sini."
-                : usage.status === "REJECTED"
-                  ? "Token Apify ditolak. Periksa token di Kredensial server."
-                  : "Sisa kredit belum bisa dibaca saat ini. Cek langsung di akun Apify."}
+              {usage.status === "NO_TOKEN" ? (
+                <>
+                  Token Apify belum diisi. Isi di{" "}
+                  <Link href="/admin/settings?tab=kredensial" className="font-medium text-blue-700 underline underline-offset-2">
+                    Kredensial
+                  </Link>
+                  , lalu sisa kredit akan tampil di sini.
+                </>
+              ) : usage.status === "REJECTED" ? (
+                <>
+                  Token Apify ditolak. Periksa token di{" "}
+                  <Link href="/admin/settings?tab=kredensial" className="font-medium text-blue-700 underline underline-offset-2">
+                    Kredensial
+                  </Link>
+                  .
+                </>
+              ) : (
+                "Sisa kredit belum bisa dibaca saat ini. Cek langsung di akun Apify."
+              )}
             </p>
           )}
         </div>

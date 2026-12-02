@@ -1,5 +1,5 @@
-import { OverviewSkeleton } from "@/components/ui/skeleton";
+import { AnalyticsSectionSkeleton } from "@/components/ui/skeleton";
 
 export default function Loading() {
-  return <OverviewSkeleton variant="admin" />;
+  return <AnalyticsSectionSkeleton />;
 }

@@ -115,7 +115,7 @@ export async function applyViewUpdateTx(tx: Prisma.TransactionClient, input: Vie
   });
 
   const observedAt = input.observedAt && input.observedAt.getTime() < now.getTime() ? input.observedAt : now;
-  const monthly = campaign.settlementMode === "MONTHLY" && capped > 0;
+  const monthly = capped > 0;
   const cutoffDay = await getCutoffDayTx(tx);
   const periodKey = monthly ? await resolveMonthlyPeriod(tx, observedAt, now, cutoffDay) : periodKeyOf(observedAt, cutoffDay);
   const settlementStatus: SnapshotSettlementStatus = monthly ? "UNSETTLED" : "INSTANT";

@@ -373,23 +373,41 @@ export function FormPageSkeleton({ cards = 2 }: { cards?: number }) {
   );
 }
 
-/** Dompet clipper: 3 KPI, kartu tarik saldo, dan tabel riwayat. */
+/** Dompet clipper: kartu hero saldo, 3 KPI, jadwal pencairan, dan riwayat. */
 export function WalletPageSkeleton() {
   return (
     <SkeletonPage>
       <HeaderSkeleton action={false} />
-      <KpiGrid count={3} />
-      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+      <div className="space-y-2.5 sm:space-y-4">
+        <SkCard className="p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-2">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-8 w-44" />
+            </div>
+            <Skeleton className="h-6 w-24 rounded-full" />
+          </div>
+          <Skeleton className="mt-3 h-3 w-64 max-w-full" />
+        </SkCard>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
+          <div className="col-span-2 sm:col-span-1">
+            <KpiSkeleton />
+          </div>
+          <KpiSkeleton />
+          <KpiSkeleton />
+        </div>
+      </div>
+      <div className="mt-4 grid gap-4 sm:mt-6 sm:gap-6 xl:grid-cols-3">
         <SkCard className="h-fit">
           <SkCardHeader />
-          <div className="space-y-4 p-5">
-            <Skeleton className="h-10 w-full rounded-xl" />
+          <div className="space-y-4 p-4 sm:p-5">
             <Skeleton className="h-24 w-full rounded-xl" />
-            <Skeleton className="h-10 w-full rounded-xl" />
+            <Skeleton className="h-20 w-full rounded-xl" />
+            <Skeleton className="h-12 w-full rounded-xl" />
           </div>
         </SkCard>
         <div className="xl:col-span-2">
-          <TableCardSkeleton rows={6} cols={3} tabs={2} search={false} />
+          <TableCardSkeleton rows={6} cols={3} tabs={3} search={false} />
         </div>
       </div>
     </SkeletonPage>
@@ -408,6 +426,57 @@ export function PageSkeleton() {
           <ChartSkeleton className="h-64" />
         </div>
       </SkCard>
+    </SkeletonPage>
+  );
+}
+
+/** Bagian di dalam layout Analitik (tanpa header ulang karena header & tab sudah dirender layout). */
+export function AnalyticsSectionSkeleton() {
+  return (
+    <SkeletonPage>
+      <SkCard className="mb-4 p-3.5 sm:mb-6 sm:p-5">
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+          <Skeleton className="h-10 w-full rounded-xl md:h-9 md:w-64" />
+          <Skeleton className="h-10 w-full rounded-xl md:h-9 md:w-52" />
+        </div>
+      </SkCard>
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <KpiSkeleton key={i} />
+        ))}
+      </div>
+      <div className="mt-4 sm:mt-6">
+        <TableCardSkeleton rows={6} cols={5} tabs={0} search={false} />
+      </div>
+    </SkeletonPage>
+  );
+}
+
+/** Halaman Performa clipper: header, toolbar filter, 4 KPI, grafik, dan tabel. */
+export function PerformancePageSkeleton() {
+  return (
+    <SkeletonPage>
+      <HeaderSkeleton action={false} />
+      <SkCard className="mb-4 p-3.5 sm:mb-6 sm:p-5">
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+          <Skeleton className="h-10 w-full rounded-xl md:h-9 md:w-64" />
+          <Skeleton className="h-10 w-full rounded-xl md:h-9 md:w-52" />
+        </div>
+      </SkCard>
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <KpiSkeleton key={i} />
+        ))}
+      </div>
+      <SkCard className="mt-4 sm:mt-6">
+        <SkCardHeader />
+        <div className="p-4 sm:p-5">
+          <ChartSkeleton />
+        </div>
+      </SkCard>
+      <div className="mt-4 sm:mt-6">
+        <TableCardSkeleton rows={5} cols={4} tabs={0} search={false} />
+      </div>
     </SkeletonPage>
   );
 }

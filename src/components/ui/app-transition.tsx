@@ -1,7 +1,7 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { TopLoader } from "@/components/ui/skeleton";
 
 type TransitionApi = {
@@ -34,14 +34,19 @@ function isNavigableAnchor(event: MouseEvent): HTMLAnchorElement | null {
 /** Matikan indikator setelah URL yang sedang dirender benar-benar berganti. */
 function NavigationReset({ reset }: { reset: () => void }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const key = `${pathname}?${searchParams.toString()}`;
-  const seen = useRef(key);
+  const seen = useRef<string | null>(null);
   useEffect(() => {
+    // Baca query dari window, bukan useSearchParams. Hook itu di root layout
+    // menangguhkan seluruh pohon dan, bersama redirect(), bisa loop tanpa henti.
+    const key = `${pathname}${window.location.search}`;
+    if (seen.current === null) {
+      seen.current = key;
+      return;
+    }
     if (seen.current === key) return;
     seen.current = key;
     reset();
-  }, [key, reset]);
+  }, [pathname, reset]);
   return null;
 }
 
@@ -98,9 +103,7 @@ export function AppTransition({ children }: { children: ReactNode }) {
 
   return (
     <AppTransitionContext.Provider value={value}>
-      <Suspense fallback={null}>
-        <NavigationReset reset={reset} />
-      </Suspense>
+      <NavigationReset reset={reset} />
       {children}
       {clicked || transitionPending ? <TopLoader /> : null}
     </AppTransitionContext.Provider>

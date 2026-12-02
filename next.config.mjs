@@ -6,6 +6,18 @@ const nextConfig = {
   experimental: {
     serverComponentsExternalPackages: ["sharp", "@prisma/client", "bcryptjs"],
   },
+  async rewrites() {
+    // Chrome DevTools meminta file ini saat konsol terbuka. Tanpa route khusus,
+    // permintaan jatuh ke not-found dan bisa memicu loop navigasi di App Router.
+    return {
+      beforeFiles: [
+        {
+          source: "/.well-known/appspecific/com.chrome.devtools.json",
+          destination: "/api/chrome-devtools",
+        },
+      ],
+    };
+  },
   async headers() {
     return [
       {

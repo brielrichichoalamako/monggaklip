@@ -5,15 +5,29 @@ import { useEffect, useState } from "react";
 import { Search, X } from "lucide-react";
 import { useAppTransition } from "@/components/ui/app-transition";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
 /** Kotak cari yang menulis ke query `q` (menjaga filter lain, reset halaman). */
-export function SearchBox({ placeholder = "Cari..." }: { placeholder?: string }) {
+export function SearchBox({
+  placeholder = "Cari...",
+  reset = [],
+  className,
+}: {
+  placeholder?: string;
+  reset?: string[];
+  className?: string;
+}) {
   const pathname = usePathname();
   const params = useSearchParams();
   const nav = useAppTransition();
-  const [value, setValue] = useState(params.get("q") ?? "");
+  const urlQ = params.get("q") ?? "";
+  const [value, setValue] = useState(urlQ);
   const [searching, setSearching] = useState(false);
   const pending = searching && nav.pending;
+
+  useEffect(() => {
+    setValue(urlQ);
+  }, [urlQ]);
 
   useEffect(() => {
     if (!nav.pending) setSearching(false);
@@ -24,6 +38,7 @@ export function SearchBox({ placeholder = "Cari..." }: { placeholder?: string })
     if (next.trim()) qs.set("q", next.trim());
     else qs.delete("q");
     qs.delete("page");
+    for (const key of reset) qs.delete(key);
     const s = qs.toString();
     const href = s ? `${pathname}?${s}` : pathname;
     const current = params.toString() ? `${pathname}?${params.toString()}` : pathname;
@@ -35,7 +50,7 @@ export function SearchBox({ placeholder = "Cari..." }: { placeholder?: string })
   return (
     <form
       role="search"
-      className="relative w-full sm:w-72"
+      className={cn("relative w-full sm:w-72", className)}
       onSubmit={(e) => {
         e.preventDefault();
         apply(value);

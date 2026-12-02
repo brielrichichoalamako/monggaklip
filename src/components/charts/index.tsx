@@ -162,8 +162,8 @@ function PerformanceTooltip({ active, payload }: TooltipProps<number, string>) {
   const p = payload[0]?.payload as PerformanceChartPoint | undefined;
   if (!p) return null;
   return (
-    <div className="min-w-[200px] rounded-xl border border-slate-200 bg-white/95 p-3 text-tremor-label shadow-tremor-dropdown backdrop-blur">
-      <p className="mb-2 font-medium text-slate-900">{p.label}</p>
+    <div className="min-w-[172px] rounded-xl border border-slate-200 bg-white/95 p-2.5 text-tremor-label shadow-tremor-dropdown backdrop-blur sm:min-w-[200px] sm:p-3">
+      <p className="mb-1.5 font-medium text-slate-900 sm:mb-2">{p.label}</p>
       <dl className="space-y-1.5">
         <div className="flex items-center justify-between gap-4">
           <dt className="inline-flex items-center gap-1.5 text-slate-500">
@@ -210,7 +210,7 @@ export function PerformanceChart({ data, className = "h-72" }: { data: Performan
         </div>
       ) : null}
       <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={data} margin={{ top: 8, right: narrow ? 4 : 8, bottom: 0, left: 0 }}>
+        <ComposedChart data={data} margin={{ top: 8, right: narrow ? 2 : 8, bottom: 0, left: narrow ? -6 : 0 }}>
           <defs>
             <linearGradient id={`earned-${gradientId}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={CHART_COLORS.earned} stopOpacity={0.22} />
@@ -246,7 +246,7 @@ export function PerformanceChart({ data, className = "h-72" }: { data: Performan
             tick={{ fontSize: 11, fill: CHART_COLORS.axis }}
             tickFormatter={(v: number) => `Rp${compactIdr.format(v)}`}
           />
-          <Tooltip content={<PerformanceTooltip />} cursor={{ fill: "rgba(148, 163, 184, 0.08)" }} />
+          <Tooltip content={<PerformanceTooltip />} cursor={{ fill: "rgba(148, 163, 184, 0.08)" }} wrapperStyle={{ zIndex: 20 }} />
           <Bar yAxisId="views" dataKey="views" fill={CHART_COLORS.views} activeBar={{ fill: CHART_COLORS.viewsActive }} radius={[4, 4, 0, 0]} maxBarSize={28} />
           <Area
             yAxisId="money"

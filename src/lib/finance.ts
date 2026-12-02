@@ -28,6 +28,19 @@ export function formatIDR(value: number | string): string {
   return idrFormatter.format(Number.isFinite(n) ? n : 0);
 }
 
+const ratePerViewFormatter = new Intl.NumberFormat("id-ID", {
+  style: "currency",
+  currency: "IDR",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+/** Tarif per 1 view dari tarif per 1.000 views (CPM). Contoh: 15000 -> "Rp 15", 12500 -> "Rp 12,5". Hanya tampilan. */
+export function formatRatePerView(cpmRate: number): string {
+  const perView = Number.isFinite(cpmRate) ? cpmRate / VIEWS_PER_CPM_UNIT : 0;
+  return ratePerViewFormatter.format(perView);
+}
+
 export function formatInt(value: number): string {
   return intFormatter.format(Number.isFinite(value) ? value : 0);
 }
@@ -148,14 +161,15 @@ export function computeNetTransfer(amountRequested: number, adminFee: number): M
 }
 
 /**
- * Saldo tersedia = SUM(WalletLedger.amount) untuk user.
+ * Total ledger = SUM(WalletLedger.amount) untuk user.
+ * Saldo tersedia = total ledger dikurangi dana yang ditahan untuk penarikan PENDING (lihat getBalance di services/wallet).
  * Ledger bersifat append-only, jadi fungsi ini hanya menjumlahkan.
  */
 export function sumLedger(amounts: number[]): Money {
   return roundMoney(amounts.reduce((acc, a) => acc + a, 0));
 }
 
-/** Tarikan dana terkunci di ledger sebagai WITHDRAW_DEBIT (amount negatif). */
+/** Dana yang sudah ditransfer admin dicatat di ledger sebagai WITHDRAW_DEBIT (amount negatif). */
 export function withdrawDebitAmount(amountRequested: number): Money {
   return -roundMoney(Math.abs(amountRequested));
 }

@@ -26,10 +26,12 @@ export function BadgesProvider({ variant, initial, children }: { variant: "admin
   const initialKey = JSON.stringify(initial);
   const [badges, setBadges] = useState<Badges>(initial);
   const known = useRef(initialKey);
+  const refreshing = useRef(false);
 
   // Render ulang dari server (setelah aksi atau refresh) menjadi acuan baru.
   useEffect(() => {
     known.current = initialKey;
+    refreshing.current = false;
     setBadges(JSON.parse(initialKey) as Badges);
   }, [initialKey]);
 
@@ -47,6 +49,8 @@ export function BadgesProvider({ variant, initial, children }: { variant: "admin
         if (key === known.current) return;
         known.current = key;
         setBadges(data.badges);
+        if (refreshing.current) return;
+        refreshing.current = true;
         router.refresh();
       } catch {
         // Jaringan putus sementara: coba lagi pada putaran berikutnya.

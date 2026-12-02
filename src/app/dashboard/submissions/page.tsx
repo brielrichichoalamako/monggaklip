@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
+import { WalletHistoryLinks } from "@/components/clipper/WalletHistoryLinks";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmActionButton } from "@/components/ui/confirm-action";
@@ -10,7 +11,7 @@ import { FilterTabs, Pagination } from "@/components/ui/query-links";
 import { PlatformIcon } from "@/components/ui/brand";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth/session";
-import { formatIDR, formatInt } from "@/lib/finance";
+import { formatIDR, formatInt, formatRatePerView } from "@/lib/finance";
 import { formatDate, formatRelative, shortUrl } from "@/lib/format";
 import { parsePage, pickParam, type SearchParams } from "@/lib/pagination";
 import { SUBMISSION_STATUS_LABELS, SUBMISSION_STATUSES } from "@/lib/constants";
@@ -29,7 +30,11 @@ export default async function ClipperSubmissionsPage({ searchParams }: { searchP
 
   return (
     <>
-      <PageHeader title="Setoran saya" description="Status review, views terkini, dan pendapatan dari setiap video yang Anda setor." />
+      <PageHeader
+        title="Setoran saya"
+        description="Status review, views terkini, dan pendapatan dari setiap video yang Anda setor. Total saldo, rekap tutup buku, dan pencairan ada di Dompet; tren ada di Performa."
+        actions={<WalletHistoryLinks className="contents" />}
+      />
       <Card>
         <div className="border-b border-slate-200 px-4 pt-2">
           <FilterTabs
@@ -59,8 +64,10 @@ export default async function ClipperSubmissionsPage({ searchParams }: { searchP
               <tr>
                 <Th>Video</Th>
                 <Th>Status</Th>
-                <Th className="text-right">Views</Th>
-                <Th className="text-right">Pendapatan</Th>
+                <Th className="text-right">Views berjalan</Th>
+                <Th className="text-right">Rate / view</Th>
+                <Th className="text-right">Menunggu tutup buku</Th>
+                <Th className="text-right">Sudah masuk saldo</Th>
                 <Th>Disetor</Th>
                 <Th className="text-right">Aksi</Th>
               </tr>
@@ -109,20 +116,33 @@ export default async function ClipperSubmissionsPage({ searchParams }: { searchP
                       ) : null}
                       {s.lastScrapedAt ? <p className="text-tremor-label font-normal text-slate-400">{formatRelative(s.lastScrapedAt)}</p> : null}
                     </Td>
-                    <Td label="Pendapatan" className="tabular text-right font-semibold text-emerald-700">
+                    <Td label="Rate / view" className="tabular text-right text-slate-900">
+                      {s.cpmRate !== null ? (
+                        <>
+                          <span className="font-medium">{formatRatePerView(s.cpmRate)}</span>
+                          <p className="text-tremor-label font-normal text-slate-400">{formatIDR(s.cpmRate)} / 1.000 views</p>
+                        </>
+                      ) : (
+                        <span className="font-normal text-slate-400">—</span>
+                      )}
+                    </Td>
+                    <Td label="Menunggu tutup buku" className="tabular text-right font-semibold text-violet-700">
                       {s.status === "PENDING_REVIEW" && s.previewEarnings !== null ? (
                         <>
                           <span className="font-medium text-slate-700">{formatIDR(s.previewEarnings)}</span>
-                          <p className="text-tremor-label font-normal text-slate-400">perkiraan</p>
+                          <p className="text-tremor-label font-normal text-slate-400">perkiraan, setelah disetujui</p>
                         </>
-                      ) : s.status === "PENDING_REVIEW" ? (
-                        <span className="font-normal text-slate-400">—</span>
+                      ) : s.status === "APPROVED" ? (
+                        formatIDR(s.unsettledEarnings)
                       ) : (
-                        formatIDR(Number(s.totalEarned))
+                        <span className="font-normal text-slate-400">—</span>
                       )}
                       {s.pendingReading ? (
-                        <p className="text-tremor-label font-normal text-amber-700">perkiraan {formatIDR(s.pendingReading.estimatedEarnings)}</p>
+                        <p className="text-tremor-label font-normal text-amber-700">+{formatIDR(s.pendingReading.estimatedEarnings)} menunggu verifikasi</p>
                       ) : null}
+                    </Td>
+                    <Td label="Sudah masuk saldo" className="tabular text-right font-semibold text-emerald-700">
+                      {s.status === "APPROVED" ? formatIDR(s.settledEarnings) : <span className="font-normal text-slate-400">—</span>}
                     </Td>
                     <Td label="Disetor" className="whitespace-nowrap text-slate-500">{formatDate(s.createdAt)}</Td>
                     <Td className="text-right">

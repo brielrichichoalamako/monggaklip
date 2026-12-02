@@ -7,6 +7,7 @@ import { PLATFORM_LABELS, type Platform, type ReadingFlag, type SubmissionStatus
 import { computeViewEarnings, roundMoney } from "@/lib/finance";
 import { assessReading } from "@/lib/viewReview";
 import type { SubmissionCreateInput } from "@/lib/validations/submission";
+import { getEarningsBySubmission } from "@/services/earnings";
 import { parseVideoUrl } from "@/services/scraper/parseVideoUrl";
 
 /** Maksimal setoran yang menunggu review per clipper per kampanye (anti spam). */
@@ -435,6 +436,12 @@ export async function pendingReadingsFor(submissionIds: string[]): Promise<Map<s
 export type ClipperSubmissionRowWithEstimate = ClipperSubmissionRow & {
   previewEarnings: number | null;
   pendingReading: PendingReadingInfo | null;
+  /** Tarif per 1.000 views untuk platform setoran ini (null jika kampanye tidak punya tarif platform tsb). */
+  cpmRate: number | null;
+  /** Pendapatan yang sudah dihitung tapi belum masuk saldo (menunggu tutup buku). */
+  unsettledEarnings: number;
+  /** Pendapatan yang sudah masuk saldo (tutup buku selesai atau langsung cair). */
+  settledEarnings: number;
 };
 
 export async function listSubmissionsClipper(
@@ -457,10 +464,15 @@ export async function listSubmissionsClipper(
   });
   const estimates = await previewEarningsFor(rows);
   const pending = await pendingReadingsFor(rows.map((r) => r.id));
+  const rateInfos = await rateInfoFor(rows);
+  const earnings = await getEarningsBySubmission(rows.map((r) => r.id));
   const items = rows.map((r) => ({
     ...r,
     previewEarnings: estimates.get(r.id) ?? null,
     pendingReading: pending.get(r.id) ?? null,
+    cpmRate: rateInfos.get(r.id)?.cpmRate ?? null,
+    unsettledEarnings: earnings.get(r.id)?.unsettled ?? 0,
+    settledEarnings: earnings.get(r.id)?.settled ?? 0,
   }));
   return { items, total, page: pg.page, pageCount: pg.pageCount };
 }
@@ -490,4 +502,121 @@ export async function listRecentSnapshots(limit = 15) {
 
 export async function listRecentScrapeLogs(limit = 15) {
   return prisma.scrapeLog.findMany({ orderBy: { createdAt: "desc" }, take: limit });
+}
+
+export type MonitoredVideo = {
+  id: string;
+  platform: Platform;
+  videoUrl: string;
+  campaign: { id: string; title: string };
+  username: string;
+  currentViews: number;
+  paidViews: number;
+  /** Tarif per 1.000 views untuk platform video ini. */
+  cpmRate: number | null;
+  /** Sudah tercatat, belum masuk saldo (menunggu tutup buku). */
+  unsettledEarnings: number;
+  /** Sudah masuk saldo clipper (langsung atau lewat tutup buku yang sudah selesai). */
+  settledEarnings: number;
+  /** Pembacaan views yang masih menunggu ditinjau admin (hanya perkiraan). */
+  waiting: PendingReadingInfo | null;
+  lastScrapedAt: Date | null;
+};
+
+export type MonitoredClipper = {
+  clipperId: string;
+  name: string;
+  email: string;
+  videos: MonitoredVideo[];
+  totals: {
+    videoCount: number;
+    views: number;
+    unsettledEarnings: number;
+    settledEarnings: number;
+    waitingEarnings: number;
+    lastScrapedAt: Date | null;
+  };
+};
+
+/**
+ * Ringkasan video yang dipantau, dikelompokkan per clipper (yang terbaru menyetor di atas).
+ * Satu sumber angka: views dari ClipSubmission, uang dari ViewSnapshot per status tutup buku,
+ * dan estimasi dari ViewReading yang masih menunggu. Hanya tampilan, tidak mengubah data.
+ */
+export async function listMonitoredByClipper(params: { q?: string; page: number }): Promise<Paginated<MonitoredClipper>> {
+  const where: Prisma.ClipSubmissionWhereInput = {
+    status: "APPROVED",
+    ...(params.q
+      ? {
+          OR: [
+            { videoUrl: { contains: params.q } },
+            { clipper: { email: { contains: params.q } } },
+            { clipper: { name: { contains: params.q } } },
+            { socialAccount: { username: { contains: params.q } } },
+          ],
+        }
+      : {}),
+  };
+
+  const grouped = await prisma.clipSubmission.groupBy({
+    by: ["clipperId"],
+    where,
+    _max: { createdAt: true },
+    orderBy: { _max: { createdAt: "desc" } },
+  });
+  const pg = paginate(params.page, grouped.length);
+  const clipperIds = grouped.slice(pg.skip, pg.skip + pg.take).map((g) => g.clipperId);
+  if (clipperIds.length === 0) return { items: [], total: grouped.length, page: pg.page, pageCount: pg.pageCount };
+
+  const rows = await prisma.clipSubmission.findMany({
+    where: { ...where, clipperId: { in: clipperIds } },
+    orderBy: { createdAt: "desc" },
+    include: adminInclude,
+  });
+  const ids = rows.map((r) => r.id);
+  const [rateInfos, waiting, money] = await Promise.all([
+    rateInfoFor(rows),
+    pendingReadingsFor(ids),
+    getEarningsBySubmission(ids),
+  ]);
+
+  const byClipper = new Map<string, MonitoredClipper>();
+  for (const r of rows) {
+    const video: MonitoredVideo = {
+      id: r.id,
+      platform: r.platform as Platform,
+      videoUrl: r.videoUrl,
+      campaign: r.campaign,
+      username: r.socialAccount.username,
+      currentViews: r.currentViews,
+      paidViews: r.paidViews,
+      cpmRate: rateInfos.get(r.id)?.cpmRate ?? null,
+      unsettledEarnings: roundMoney(money.get(r.id)?.unsettled ?? 0),
+      settledEarnings: roundMoney(money.get(r.id)?.settled ?? 0),
+      waiting: waiting.get(r.id) ?? null,
+      lastScrapedAt: r.lastScrapedAt,
+    };
+    let entry = byClipper.get(r.clipperId);
+    if (!entry) {
+      entry = {
+        clipperId: r.clipperId,
+        name: r.clipper.name,
+        email: r.clipper.email,
+        videos: [],
+        totals: { videoCount: 0, views: 0, unsettledEarnings: 0, settledEarnings: 0, waitingEarnings: 0, lastScrapedAt: null },
+      };
+      byClipper.set(r.clipperId, entry);
+    }
+    entry.videos.push(video);
+    const t = entry.totals;
+    t.videoCount += 1;
+    t.views += video.currentViews;
+    t.unsettledEarnings = roundMoney(t.unsettledEarnings + video.unsettledEarnings);
+    t.settledEarnings = roundMoney(t.settledEarnings + video.settledEarnings);
+    t.waitingEarnings = roundMoney(t.waitingEarnings + (video.waiting?.estimatedEarnings ?? 0));
+    if (video.lastScrapedAt && (!t.lastScrapedAt || video.lastScrapedAt > t.lastScrapedAt)) t.lastScrapedAt = video.lastScrapedAt;
+  }
+
+  const items = clipperIds.map((id) => byClipper.get(id)).filter((c): c is MonitoredClipper => Boolean(c));
+  return { items, total: grouped.length, page: pg.page, pageCount: pg.pageCount };
 }

@@ -24,7 +24,7 @@ function sameOrigin(request: Request): boolean {
  */
 export async function guardMutation(
   request: Request,
-  role: Role,
+  role: Role | undefined,
   limit: { name: string; max: number; windowMs: number },
 ): Promise<Guarded> {
   if (!sameOrigin(request)) return { ok: false, response: jsonError(403, "Permintaan ditolak") };

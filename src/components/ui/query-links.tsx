@@ -25,21 +25,28 @@ export function FilterTabs({
   param = "status",
   value,
   options,
+  ariaLabel = "Filter",
+  resets = [],
 }: {
   basePath: string;
   params: SearchParams;
   param?: string;
   value: string | undefined;
   options: { value: string | undefined; label: string; count?: number }[];
+  ariaLabel?: string;
+  /** Query lain yang ikut dikosongkan, selain halaman. */
+  resets?: string[];
 }) {
+  const patch: Record<string, string | undefined> = { [param]: undefined, page: undefined };
+  for (const key of resets) patch[key] = undefined;
   return (
-    <nav className="scroll-row -mx-4 gap-1 px-4 pb-2.5 pt-1.5 sm:mx-0 sm:px-0" aria-label="Filter">
+    <nav className="scroll-row -mx-4 gap-1 px-4 pb-2.5 pt-1.5 sm:mx-0 sm:px-0" aria-label={ariaLabel}>
       {options.map((o) => {
         const active = (o.value ?? "") === (value ?? "");
         return (
           <PendingLink
             key={o.value ?? "all"}
-            href={buildHref(basePath, params, { [param]: o.value, page: undefined })}
+            href={buildHref(basePath, params, { ...patch, [param]: o.value })}
             aria-current={active ? "page" : undefined}
             className={cn(
               "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium transition-colors sm:px-3 sm:py-1.5",

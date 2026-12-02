@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { PAID_SUBMISSION_STATUSES } from "@/lib/constants";
 import { ServiceError } from "@/lib/errors";
 import { paginate, type Paginated } from "@/lib/pagination";
+import { getHeldAmounts } from "@/services/wallet";
+import { deleteMedia } from "@/lib/storage/media";
 import type { ProfileInput } from "@/lib/validations/profile";
 
 export type ClipperRow = {
@@ -64,7 +66,8 @@ export async function listClippers(params: { q?: string; status?: "active" | "in
           GROUP BY clipperId`,
       ])
     : [[], [], []];
-  const balanceMap = new Map(balances.map((b) => [b.userId, Number(b._sum.amount ?? 0)]));
+  const heldMap = await getHeldAmounts(ids);
+  const balanceMap = new Map(balances.map((b) => [b.userId, Number(b._sum.amount ?? 0) - (heldMap.get(b.userId) ?? 0)]));
   const subMap = new Map(subs.map((s) => [s.clipperId, s._sum]));
   const joinedMap = new Map(joined.map((j) => [j.clipperId, Number(j.n ?? 0)]));
 
@@ -128,6 +131,7 @@ export async function getProfile(userId: string) {
       id: true,
       name: true,
       email: true,
+      image: true,
       whatsapp: true,
       createdAt: true,
       passwordHash: true,
@@ -149,11 +153,24 @@ export async function completeOnboarding(userId: string) {
 }
 
 export async function updateProfile(userId: string, input: ProfileInput) {
-  return prisma.user.update({
+  const prev = input.image !== undefined
+    ? await prisma.user.findUnique({ where: { id: userId }, select: { image: true } })
+    : null;
+
+  const updated = await prisma.user.update({
     where: { id: userId },
-    data: { name: input.name, whatsapp: input.whatsapp },
-    select: { id: true, name: true, whatsapp: true },
+    data: {
+      name: input.name,
+      whatsapp: input.whatsapp,
+      ...(input.image !== undefined ? { image: input.image } : {}),
+    },
+    select: { id: true, name: true, whatsapp: true, image: true },
   });
+
+  if (prev?.image?.startsWith("avatars/") && prev.image !== input.image) {
+    await deleteMedia(prev.image).catch(() => {});
+  }
+  return updated;
 }
 
 /** Status kelengkapan akun clipper untuk checklist onboarding. */

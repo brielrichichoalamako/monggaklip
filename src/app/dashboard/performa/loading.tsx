@@ -1,5 +1,5 @@
-import { OverviewSkeleton } from "@/components/ui/skeleton";
+import { PerformancePageSkeleton } from "@/components/ui/skeleton";
 
 export default function Loading() {
-  return <OverviewSkeleton variant="clipper" />;
+  return <PerformancePageSkeleton />;
 }

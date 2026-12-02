@@ -21,6 +21,7 @@ import { formatIDR } from "@/lib/finance";
 import { formatDate } from "@/lib/format";
 import type { SearchParams } from "@/lib/pagination";
 import { TERMS, type Platform } from "@/lib/constants";
+import { windowFromParams } from "@/lib/analytics-window";
 import { getMonthlyHistory, getPerformance, getPerformanceFilterOptions } from "@/services/analytics";
 import { getClipperDetail } from "@/services/clippers";
 import { getAccrued } from "@/services/settlements";
@@ -40,14 +41,15 @@ export default async function AdminClipperDetailPage({
   if (!clipper) notFound();
 
   const values = parsePerformanceParams(searchParams);
-  const filter = { clipperId: clipper.id, campaignId: values.campaignId, submissionId: values.submissionId };
+  const filter = { clipperId: clipper.id, campaignId: values.campaignId, submissionId: values.submissionId, platform: values.platform };
   const basePath = `/admin/clippers/${clipper.id}`;
+  const window = windowFromParams(searchParams);
 
   const [wallet, accrued, data, history, options] = await Promise.all([
     getWalletSummary(clipper.id),
     getAccrued(clipper.id),
-    getPerformance({ ...filter, range: values.range, videoPage: values.videoPage }),
-    getMonthlyHistory(filter),
+    getPerformance({ ...filter, range: values.range, from: values.from, to: values.to, videoPage: values.videoPage, campaignPage: values.campaignPage }),
+    getMonthlyHistory(filter, window),
     getPerformanceFilterOptions({ clipperId: clipper.id, campaignId: values.campaignId }),
   ]);
 
@@ -130,9 +132,9 @@ export default async function AdminClipperDetailPage({
         <PerformanceChartCard data={data} />
         <div className="grid gap-5 sm:gap-6 xl:grid-cols-2">
           <CampaignPerformanceTable data={data} basePath={basePath} params={searchParams} />
-          <MonthlyHistoryTable rows={history} />
+          <MonthlyHistoryTable rows={history} basePath={basePath} params={searchParams} />
         </div>
-        <VideoPerformanceTable data={data} basePath={basePath} params={searchParams} variant="clipper" />
+        <VideoPerformanceTable data={data} basePath={basePath} params={searchParams} variant="clipper" showAllTime />
       </div>
     </>
   );

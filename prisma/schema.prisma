@@ -37,6 +37,7 @@ model User {
   settlements    MonthlySettlement[]
   verifications  VerificationToken[]
   resetTokens    PasswordResetToken[]
+  settlementPayoutChanges SettlementPayoutChange[]
 
   @@index([role, isActive])
 }
@@ -147,8 +148,8 @@ model Campaign {
   cutoffDays        Int?
   endDate           DateTime?
   status            String    @default("ACTIVE") // ACTIVE | PAUSED_BUDGET | PAUSED_MANUAL | COMPLETED
-  /// Cara pembayaran: PER_VIDEO (langsung ke saldo) | MONTHLY (masuk saldo saat tutup buku). Terkunci setelah ada pendapatan.
-  settlementMode    String    @default("PER_VIDEO")
+  /// Cara pembayaran: semua kampanye MONTHLY (masuk saldo saat tutup buku). PER_VIDEO sudah dinonaktifkan.
+  settlementMode    String    @default("MONTHLY")
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -237,6 +238,20 @@ model SettlementPeriod {
   closedById         String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
+}
+
+/// Jejak audit setiap perubahan target tanggal transfer satu periode oleh admin.
+model SettlementPayoutChange {
+  id          String   @id @default(cuid())
+  periodKey   String   @db.VarChar(7)
+  fromDate    DateTime
+  toDate      DateTime
+  reason      String   @db.Text
+  changedById String
+  createdAt   DateTime @default(now())
+  changedBy   User     @relation(fields: [changedById], references: [id])
+
+  @@index([periodKey])
 }
 
 // Rekap bulanan per clipper hasil tutup buku. Uangnya masuk saldo lewat WalletLedger MONTHLY_CREDIT.

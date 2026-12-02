@@ -12,7 +12,7 @@ import { IMAGE_FORMAT_NOTE, IMAGE_SPECS } from "@/lib/siteContent/imageSpecs";
 import { PlatformIcon } from "@/components/ui/brand";
 import { sendJson } from "@/lib/client/api";
 import { formatIDR } from "@/lib/finance";
-import { CalendarClock, Lock, Zap } from "lucide-react";
+import { CalendarClock, Zap } from "lucide-react";
 import {
   PLATFORM_LABELS,
   PLATFORMS,
@@ -31,7 +31,7 @@ function num(v: string): string {
   return v.replace(/[^\d]/g, "");
 }
 
-export function CampaignForm({ initial }: { initial: CampaignFormInitial }) {
+export function CampaignForm({ initial, cutoffDay = null }: { initial: CampaignFormInitial; cutoffDay?: number | null }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [thumbnailKey, setThumbnailKey] = useState<string | null>(initial.thumbnailKey);
@@ -233,17 +233,16 @@ export function CampaignForm({ initial }: { initial: CampaignFormInitial }) {
                     <span className={cn("block text-tremor-default font-semibold", active ? "text-blue-900" : "text-slate-900")}>
                       {SETTLEMENT_MODE_LABELS[mode]}
                     </span>
-                    <span className="mt-0.5 block text-tremor-label leading-relaxed text-slate-500">{SETTLEMENT_MODE_HINTS[mode]}</span>
+                    <span className="mt-0.5 block text-tremor-label leading-relaxed text-slate-500">
+                      {mode === "MONTHLY" && cutoffDay
+                        ? `Tutup buku setiap tanggal ${cutoffDay} pukul 23:59 WIB. Pendapatan masuk saldo dan ikut antrean transfer pada hari itu.`
+                        : SETTLEMENT_MODE_HINTS[mode]}
+                    </span>
                   </span>
                 </button>
               );
             })}
           </div>
-          {initial.settlementLocked ? (
-            <p className="mt-2 inline-flex items-center gap-1.5 text-tremor-label text-slate-500">
-              <Lock className="h-3.5 w-3.5" aria-hidden /> Tidak bisa diubah karena kampanye ini sudah punya pendapatan tercatat.
-            </p>
-          ) : null}
           {errors.settlementMode ? <p className="mt-1 text-xs text-red-600">{errors.settlementMode}</p> : null}
         </div>
       </section>
