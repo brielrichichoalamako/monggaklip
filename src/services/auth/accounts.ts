@@ -1,7 +1,7 @@
 import "server-only";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { getAppUrl, optionalEnv } from "@/lib/env";
+import { getAppUrl } from "@/lib/env";
 import { generateToken, hashToken } from "@/lib/auth/tokens";
 import { sendEmail } from "@/lib/mail/brevo";
 import { passwordResetEmail, verificationEmail } from "@/lib/mail/templates";
@@ -27,10 +27,6 @@ export async function registerUser(input: RegisterInput): Promise<void> {
     return;
   }
 
-  // SEMENTARA untuk uji coba: lewati verifikasi email jika SKIP_EMAIL_VERIFICATION=true.
-  // Matikan (hapus variabelnya) sebelum produksi sungguhan.
-  const skipVerification = optionalEnv("SKIP_EMAIL_VERIFICATION") === "true";
-
   const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
   const user = await prisma.user.create({
     data: {
@@ -40,13 +36,11 @@ export async function registerUser(input: RegisterInput): Promise<void> {
       passwordHash,
       role: "CLIPPER",
       isActive: true,
-      emailVerified: skipVerification ? new Date() : null,
+      emailVerified: null,
     },
   });
 
-  if (!skipVerification) {
-    await issueVerificationEmail(user.id, user.email, user.name);
-  }
+  await issueVerificationEmail(user.id, user.email, user.name);
 }
 
 export async function issueVerificationEmail(userId: string, email: string, name: string): Promise<void> {
