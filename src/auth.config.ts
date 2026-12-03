@@ -5,6 +5,8 @@ import type { NextAuthConfig, Session } from "next-auth";
 import { NextResponse } from "next/server";
 
 export const authConfig = {
+  // Wajib untuk reverse proxy LiteSpeed/lsnode di Hostinger agar AUTH_URL / Host header dipercaya.
+  trustHost: true,
   session: { strategy: "jwt", maxAge: 30 * 24 * 60 * 60 },
   pages: {
     signIn: "/login",

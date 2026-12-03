@@ -1,7 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 
-// Singleton: mencegah banyak koneksi saat hot reload di dev.
-// Hostinger menjalankan satu proses Node.js, jadi satu PrismaClient cukup.
+// Singleton di globalThis (dev & production):
+// Hostinger menjalankan satu proses Node.js dengan batas max_user_connections MySQL,
+// jadi menjaga tepat satu PrismaClient mencegah kebocoran pool koneksi.
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
@@ -11,4 +12,4 @@ export const prisma =
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
   });
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+globalForPrisma.prisma = prisma;

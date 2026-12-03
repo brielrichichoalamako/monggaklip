@@ -3,20 +3,14 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { del as blobDel, get as blobGet, put as blobPut } from "@vercel/blob";
 import { getMediaRoot } from "@/lib/env";
 import { RECEIPT_ALLOWED_MIME, RECEIPT_MAX_BYTES, RECEIPT_MAX_DIMENSION } from "@/lib/constants";
 
 /**
- * Penyimpanan media lokal di MEDIA_ROOT (di luar folder deploy).
+ * SSOT penyimpanan media di disk Hostinger pada MEDIA_ROOT (di luar folder deploy).
  * Database hanya menyimpan object key relatif, misalnya `receipts/2026/11/ab12.webp`.
- * Tidak ada URL publik untuk bukti transfer; akses lewat route yang memeriksa session.
+ * Tidak ada URL publik langsung; seluruh akses lewat route handler yang memeriksa otorisasi.
  */
-
-/** Di Vercel (disk sementara) media disimpan di Vercel Blob; lokal/Hostinger tetap pakai disk. */
-function blobEnabled(): boolean {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
-}
 
 /** Hanya folder dan karakter yang diizinkan. Mencegah path traversal dari input. */
 const OBJECT_KEY_PATTERN = /^(receipts|campaigns|site|avatars)\/\d{4}\/\d{2}\/[a-f0-9]{32}\.webp$/;
@@ -108,21 +102,6 @@ export async function saveReceiptImage(
   const name = `${randomBytes(16).toString("hex")}.webp`;
   const objectKey = assertValidObjectKey(`${prefix}/${yyyy}/${mm}/${name}`);
 
-  if (blobEnabled()) {
-    await blobPut(objectKey, processed.data, {
-      access: "private",
-      contentType: "image/webp",
-      addRandomSuffix: false,
-      allowOverwrite: true,
-    });
-    return {
-      objectKey,
-      bytes: processed.data.byteLength,
-      width: processed.info.width,
-      height: processed.info.height,
-    };
-  }
-
   const fullPath = resolveMediaPath(objectKey);
   await mkdir(path.dirname(fullPath), { recursive: true });
 
@@ -144,20 +123,9 @@ export async function saveReceiptImage(
 }
 
 export async function readMedia(objectKey: string): Promise<Buffer> {
-  if (blobEnabled()) {
-    const result = await blobGet(assertValidObjectKey(objectKey), { access: "private" });
-    if (!result || result.statusCode !== 200) {
-      throw new MediaValidationError("File media tidak ditemukan");
-    }
-    return Buffer.from(await new Response(result.stream).arrayBuffer());
-  }
   return readFile(resolveMediaPath(objectKey));
 }
 
 export async function deleteMedia(objectKey: string): Promise<void> {
-  if (blobEnabled()) {
-    await blobDel(assertValidObjectKey(objectKey));
-    return;
-  }
   await rm(resolveMediaPath(objectKey), { force: true });
 }

@@ -14,8 +14,10 @@ function secretMatches(provided: string | null, expected: string): boolean {
 }
 
 /**
- * Dipanggil oleh Hostinger Cron Jobs (misal harian pukul 00:05 WIB), contoh:
- *   curl -H "x-cron-secret: $CRON_SECRET" https://monggadreams.com/api/cron/monthly-cutoff
+ * Dipanggil oleh Hostinger Cron Jobs (harian pukul 00:05 WIB), disarankan lewat:
+ *   node --env-file=.../hbuilds/config/.env .../scripts/run-cron.mjs monthly-cutoff
+ * Atau via curl:
+ *   curl -fsS -H "x-cron-secret: $CRON_SECRET" https://klip.monggadreams.com/api/cron/monthly-cutoff
  * Idempoten: hanya mengeksekusi tutup buku + auto-payout jika periode sudah melewati tanggal cutoff.
  */
 async function handle(request: Request) {

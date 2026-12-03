@@ -1,7 +1,0 @@
-{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [
-    { "path": "/api/cron/monthly-cutoff", "schedule": "5 17 * * *" },
-    { "path": "/api/cron/sync-views", "schedule": "0 20 * * *" }
-  ]
-}

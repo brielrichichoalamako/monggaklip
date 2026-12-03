@@ -15,8 +15,10 @@ function secretMatches(provided: string | null, expected: string): boolean {
 }
 
 /**
- * Dipanggil oleh Hostinger Cron Jobs, contoh:
- *   curl -H "x-cron-secret: $CRON_SECRET" https://monggadreams.com/api/cron/sync-views
+ * Dipanggil oleh Hostinger Cron Jobs, disarankan lewat:
+ *   node --env-file=.../hbuilds/config/.env .../scripts/run-cron.mjs sync-views
+ * Atau via curl:
+ *   curl -fsS -H "x-cron-secret: $CRON_SECRET" https://klip.monggadreams.com/api/cron/sync-views
  * Setiap panggilan memproses satu batch kecil agar tetap di bawah batas 120 detik per request.
  */
 async function handle(request: Request) {
