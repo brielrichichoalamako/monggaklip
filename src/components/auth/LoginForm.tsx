@@ -14,7 +14,7 @@ const REMEMBER_KEY = "mk_remember_email";
 
 const ERROR_MESSAGES: Record<string, string> = {
   EMAIL_NOT_VERIFIED: "Email Anda belum diverifikasi. Cek kotak masuk, atau kirim ulang verifikasi di bawah.",
-  ACCOUNT_DISABLED: "Akun ini dinonaktifkan. Hubungi admin.",
+  ACCOUNT_DISABLED: "Akun Anda telah dinonaktifkan atau diblokir (ban) oleh admin. Hubungi admin jika Anda merasa ini keliru.",
   CredentialsSignin: "Email atau password salah.",
   OAuthAccountNotLinked: "Email ini sudah terdaftar dengan password. Masuk dengan email dan password.",
   OAuthSignin: "Login Google gagal dimulai. Coba lagi.",
@@ -22,12 +22,18 @@ const ERROR_MESSAGES: Record<string, string> = {
   AccessDenied: "Akses ditolak. Pastikan email Google Anda sudah terverifikasi.",
 };
 
+function safeCallbackUrl(raw: string | null): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return "/dashboard";
+  return raw;
+}
+
 export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const callbackUrl = params.get("callbackUrl") ?? "/dashboard";
+  const callbackUrl = safeCallbackUrl(params.get("callbackUrl"));
   // Auth.js mengarahkan balik ke /login?error=KODE saat login Google gagal.
   const urlError = params.get("error");
+  const accountDeleted = params.get("deleted") === "1";
   const [serverError, setServerError] = useState<string | null>(
     urlError ? (ERROR_MESSAGES[urlError] ?? "Login gagal. Coba lagi.") : null,
   );
@@ -110,6 +116,7 @@ export function LoginForm() {
           Ingat email saya
         </label>
 
+        <FormAlert tone="success" message={accountDeleted && !serverError ? "Akun Anda telah berhasil dihapus." : null} />
         <FormAlert tone="error" message={serverError} />
 
         {errorCode === "EMAIL_NOT_VERIFIED" ? <ResendLink email={getValues("email")} /> : null}

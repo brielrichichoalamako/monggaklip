@@ -1,18 +1,14 @@
 import { jsonError, jsonOk } from "@/lib/http";
-import { getApiUser } from "@/lib/auth/session";
-import { rateLimit } from "@/lib/rateLimit";
+import { guardMutation, MINUTE } from "@/lib/auth/apiGuard";
 import { runViewSync, SyncAlreadyRunningError } from "@/services/viewSyncEngine";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Tombol "Sync Views Sekarang" di admin. Memakai antrian dan kuota yang sama dengan cron. */
-export async function POST() {
-  const admin = await getApiUser("ADMIN");
-  if (!admin) return jsonError(403, "Hanya admin yang bisa menjalankan sinkronisasi");
-
-  const limit = rateLimit(`admin-sync:${admin.id}`, 10, 10 * 60_000);
-  if (!limit.ok) return jsonError(429, "Tunggu sebentar sebelum sinkronisasi lagi.", { retryAfter: limit.retryAfterSec });
+export async function POST(request: Request) {
+  const g = await guardMutation(request, "ADMIN", { name: "admin-sync", max: 10, windowMs: 10 * MINUTE });
+  if (!g.ok) return g.response;
 
   try {
     const summary = await runViewSync({ triggeredByAdmin: true });

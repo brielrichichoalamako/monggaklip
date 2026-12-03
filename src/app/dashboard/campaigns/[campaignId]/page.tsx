@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarClock, ChevronLeft, Clock, Download, ExternalLink, Eye, FolderDown, ShieldCheck, Wallet } from "lucide-react";
+import { CalendarClock, ChevronLeft, Clock, Download, ExternalLink, Eye, FolderDown, Globe, Link2, ShieldCheck, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { LinkedText } from "@/components/ui/linked-text";
 import { PlatformIcon } from "@/components/ui/brand";
 import { CampaignThumb } from "@/components/campaign/CampaignCard";
 import { SubmitClipForm } from "@/components/clipper/SubmitClipForm";
@@ -74,11 +75,20 @@ export default async function ClipperCampaignDetailPage({ params }: { params: { 
             <CampaignThumb campaign={campaign} className={campaign.thumbnailKey ? "aspect-video" : "aspect-[4/1] min-h-28"} />
             <CardBody className="space-y-5">
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                <Button asChild>
-                  <a href={campaign.youtubeSourceUrl} target="_blank" rel="noopener noreferrer">
-                    <PlatformIcon platform="YOUTUBE" /> Tonton video sumber <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                  </a>
-                </Button>
+                {campaign.youtubeSourceUrl ? (
+                  <Button asChild>
+                    <a href={campaign.youtubeSourceUrl} target="_blank" rel="noopener noreferrer">
+                      <Link2 className="h-4 w-4" aria-hidden /> Buka referensi sosmed <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                    </a>
+                  </Button>
+                ) : null}
+                {campaign.appUrl ? (
+                  <Button asChild variant="outline">
+                    <a href={campaign.appUrl} target="_blank" rel="noopener noreferrer">
+                      <Globe className="h-4 w-4" aria-hidden /> Buka game / aplikasi / web <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                    </a>
+                  </Button>
+                ) : null}
                 {campaign.materialsUrl ? (
                   <Button asChild variant="outline">
                     <a href={campaign.materialsUrl} target="_blank" rel="noopener noreferrer">
@@ -92,7 +102,7 @@ export default async function ClipperCampaignDetailPage({ params }: { params: { 
               </div>
               <div>
                 <h2 className="text-tremor-default font-semibold text-slate-900">Brief & aturan</h2>
-                <p className="mt-2 whitespace-pre-line text-tremor-default leading-relaxed text-slate-600">{campaign.description}</p>
+                <LinkedText text={campaign.description} className="mt-2 text-tremor-default leading-relaxed text-slate-600" />
               </div>
               <ul className="grid gap-3 sm:grid-cols-2">
                 {rules.map((r) => (

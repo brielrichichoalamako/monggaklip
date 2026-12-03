@@ -32,7 +32,7 @@ export const submissionRevokeSchema = z.object({
 
 export const manualViewsSchema = z.object({
   submissionId: z.string().min(1),
-  recordedViews: z.coerce.number().int().min(0).max(10_000_000_000),
+  recordedViews: z.coerce.number().int().min(0).max(2_000_000_000, "Jumlah views terlalu besar"),
 });
 
 export const syncSubmissionSchema = z.object({

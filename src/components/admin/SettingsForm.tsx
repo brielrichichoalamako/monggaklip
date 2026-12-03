@@ -251,7 +251,7 @@ export function SettingsForm({ initial, section }: { initial: SettingsInitial; s
         <dl className="grid gap-4 sm:grid-cols-2">
           <Detail label={TERMS.autoCheck} value={VIEW_SYNC_MODE_LABELS[initial.viewSyncMode]} />
           <Detail label="Jadwal cek ulang" value={viewWindowLabel(initial.viewSyncMode, initial.scrapeIntervalHours)} />
-          <Detail label="Jatah pengecekan per hari" value={`${initial.dailyScrapeQuota} video`} />
+          <Detail label="Info target pengecekan per hari" value={`${initial.dailyScrapeQuota} video (tidak membatasi)`} />
           <Detail label="Verifikasi akun sosmed" value={VERIFICATION_MODE_LABELS[initial.verificationMode]} />
         </dl>
         <ul className="mt-4 divide-y divide-slate-100 rounded-tremor-default border border-slate-200">
@@ -376,7 +376,7 @@ export function SettingsForm({ initial, section }: { initial: SettingsInitial; s
                 ))}
               </Select>
             </Field>
-            <Field label="Jatah pengecekan per hari" htmlFor="quota" hint="Jumlah video maksimal yang dicek dalam sehari.">
+            <Field label="Info target pengecekan per hari" htmlFor="quota" hint="Hanya sebagai informasi/acuan harian. Jika melebihi angka ini, pengecekan otomatis tetap berjalan.">
               <Input id="quota" inputMode="numeric" className="tabular" value={v.dailyScrapeQuota} onChange={(e) => setV({ ...v, dailyScrapeQuota: digits(e.target.value) })} />
             </Field>
             <Field label="Cek ulang setiap (jam)" htmlFor="interval" hint="Setiap video dicek ulang setelah jeda ini. Mode manual tidak memakai jadwal.">

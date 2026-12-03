@@ -188,3 +188,77 @@ export async function getOnboardingStatus(userId: string) {
     submissionCount: submissions,
   };
 }
+
+
+/**
+ * Hapus akun clipper atas permintaan sendiri.
+ * - Ditolak jika masih ada pencairan yang berstatus PENDING.
+ * - Jika belum punya riwayat setoran/ledger/payout/settlement -> hapus permanen dari database.
+ * - Jika sudah punya riwayat keuangan -> nonaktifkan & anonimkan data pribadi agar catatan keuangan tetap utuh.
+ */
+export async function deleteClipperAccount(userId: string): Promise<void> {
+  const oldAvatar = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM User WHERE id = ${userId} FOR UPDATE`;
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        role: true,
+        isActive: true,
+        image: true,
+        _count: {
+          select: {
+            submissions: true,
+            ledger: true,
+            payouts: true,
+            settlements: true,
+          },
+        },
+      },
+    });
+    if (!user || user.role !== "CLIPPER" || !user.isActive) {
+      throw new ServiceError("Akun tidak ditemukan", 404);
+    }
+
+    const pendingPayout = await tx.payoutRequest.count({
+      where: { userId, status: "PENDING" },
+    });
+    if (pendingPayout > 0) {
+      throw new ServiceError("Anda masih memiliki pencairan yang sedang diproses. Tunggu hingga selesai sebelum menghapus akun.");
+    }
+
+    const hasHistory =
+      user._count.submissions > 0 ||
+      user._count.ledger > 0 ||
+      user._count.payouts > 0 ||
+      user._count.settlements > 0;
+
+    if (!hasHistory) {
+      await tx.user.delete({ where: { id: userId } });
+    } else {
+      await tx.clipperBankAccount.deleteMany({ where: { userId } });
+      await tx.verificationToken.deleteMany({ where: { userId } });
+      await tx.passwordResetToken.deleteMany({ where: { userId } });
+      await tx.socialAccount.deleteMany({
+        where: { userId, submissions: { none: {} } },
+      });
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          isActive: false,
+          name: "Akun dihapus",
+          email: `deleted-${userId}@deleted.local`,
+          googleId: null,
+          passwordHash: null,
+          whatsapp: null,
+          image: null,
+          onboardingDoneAt: null,
+        },
+      });
+    }
+
+    return user.image && user.image.startsWith("avatars/") ? user.image : null;
+  });
+
+  if (oldAvatar) await deleteMedia(oldAvatar).catch(() => undefined);
+}

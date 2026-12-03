@@ -33,9 +33,22 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 
 export async function requireUser(): Promise<CurrentUser> {
   const user = await getCurrentUser();
+  if (user) return user;
+
+  // Bedakan akun yang dinonaktifkan/di-ban admin agar pengguna mendapat pemberitahuan jelas di halaman login.
+  const session = await auth();
+  if (session?.user?.id) {
+    const dbUser = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { isActive: true },
+    });
+    if (dbUser && !dbUser.isActive) {
+      redirect(`/api/auth/clear-session?next=${encodeURIComponent("/login?error=ACCOUNT_DISABLED")}`);
+    }
+  }
+
   // Lewat clear-session agar cookie JWT basi ikut terhapus sebelum masuk /login.
-  if (!user) redirect("/api/auth/clear-session");
-  return user;
+  redirect("/api/auth/clear-session");
 }
 
 export async function requireRole(role: Role): Promise<CurrentUser> {

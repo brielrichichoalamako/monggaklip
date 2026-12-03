@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, ExternalLink, Info, Pause, Play, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,11 +76,22 @@ export function ReadingsQueue({ rows }: { rows: ReadingRowData[] }) {
 
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
   // Hanya baris yang menunggu yang bisa dipilih. Baris ditahan dilanjutkan atau ditolak lewat tombol di barisnya.
-  const selectable = rows.filter((r) => !r.held);
-  const selectedRows = selected.map((id) => byId.get(id)).filter((r): r is ReadingRowData => Boolean(r));
+  const selectable = useMemo(() => rows.filter((r) => !r.held), [rows]);
+  const selectableSet = useMemo(() => new Set(selectable.map((r) => r.id)), [selectable]);
+
+  // Bersihkan pilihan lama saat halaman berpindah atau data berubah setelah aksi/refresh.
+  useEffect(() => {
+    setSelected((cur) => {
+      const next = cur.filter((id) => selectableSet.has(id));
+      return next.length === cur.length ? cur : next;
+    });
+  }, [selectableSet]);
+
+  const selectedRows = selected.map((id) => byId.get(id)).filter((r): r is ReadingRowData => Boolean(r && !r.held));
+  const selectedIds = selectedRows.map((r) => r.id);
   const selectedTotal = selectedRows.reduce((sum, r) => sum + r.earnings, 0);
   const safeIds = selectable.filter((r) => r.recommendation === "APPROVE").map((r) => r.id);
-  const allSelected = selectable.length > 0 && selected.length === selectable.length;
+  const allSelected = selectable.length > 0 && selectedIds.length === selectable.length;
 
   const approveRows = (approveIds ?? []).map((id) => byId.get(id)).filter((r): r is ReadingRowData => Boolean(r));
   const approveTotal = approveRows.reduce((sum, r) => sum + r.earnings, 0);
@@ -124,18 +135,18 @@ export function ReadingsQueue({ rows }: { rows: ReadingRowData[] }) {
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> Pilih yang aman ({safeIds.length})
         </Button>
         <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
-          {selected.length > 0 ? (
+          {selectedIds.length > 0 ? (
             <span className="tabular w-full text-tremor-label text-slate-500 sm:w-auto">
-              {selected.length} dipilih · {formatIDR(selectedTotal)}
+              {selectedIds.length} dipilih · {formatIDR(selectedTotal)}
             </span>
           ) : null}
-          <Button size="sm" variant="outline" className="max-sm:flex-1" disabled={selected.length === 0 || pending} onClick={() => holdSelected(selected)}>
+          <Button size="sm" variant="outline" className="max-sm:flex-1" disabled={selectedIds.length === 0 || pending} onClick={() => holdSelected(selectedIds)}>
             <Pause className="h-3.5 w-3.5" aria-hidden /> Tahan terpilih
           </Button>
-          <Button size="sm" variant="outline" className="max-sm:flex-1" disabled={selected.length === 0} onClick={() => openReject(selected)}>
+          <Button size="sm" variant="outline" className="max-sm:flex-1" disabled={selectedIds.length === 0} onClick={() => openReject(selectedIds)}>
             <X className="h-3.5 w-3.5" aria-hidden /> Tolak terpilih
           </Button>
-          <Button size="sm" className="max-sm:w-full" disabled={selected.length === 0} onClick={() => openApprove(selected)}>
+          <Button size="sm" className="max-sm:w-full" disabled={selectedIds.length === 0} onClick={() => openApprove(selectedIds)}>
             <Check className="h-3.5 w-3.5" aria-hidden /> Setujui terpilih
           </Button>
         </div>

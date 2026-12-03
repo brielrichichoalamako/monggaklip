@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BarChart3, ChevronLeft, ExternalLink, Eye, FolderDown, Pencil, Users, Wallet } from "lucide-react";
+import { BarChart3, ChevronLeft, ExternalLink, Eye, FolderDown, Globe, Link2, Pencil, Users, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { StatusBadge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { LinkedText } from "@/components/ui/linked-text";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PlatformIcon } from "@/components/ui/brand";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
@@ -77,6 +78,20 @@ export default async function CampaignDetailPage({ params }: { params: { campaig
         }
       />
 
+      {campaign.status === "DRAFT" ? (
+        <div className="mb-4 flex flex-col gap-3 rounded-tremor-default border border-amber-200 bg-amber-50/90 px-4 py-3 text-tremor-default text-amber-900 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            Kampanye ini masih berupa <strong>Draft</strong> dan belum tampil di landing page maupun dashboard clipper. Lengkapi seluruh informasi lalu klik{" "}
+            <strong>Publikasikan</strong>.
+          </p>
+          <Button asChild size="sm" variant="outline" className="shrink-0 bg-white">
+            <Link href={`/admin/campaigns/${campaign.id}/edit`}>
+              <Pencil className="h-3.5 w-3.5" aria-hidden /> Lengkapi draft
+            </Link>
+          </Button>
+        </div>
+      ) : null}
+
       <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <KpiCard
           label="Budget terpakai"
@@ -115,7 +130,11 @@ export default async function CampaignDetailPage({ params }: { params: { campaig
           <CardBody className="space-y-6">
             <div>
               <p className="text-tremor-label font-medium uppercase tracking-wide text-slate-500">Deskripsi & aturan</p>
-              <p className="mt-1.5 whitespace-pre-line text-tremor-default leading-6 text-slate-700">{campaign.description}</p>
+              {campaign.description ? (
+                <LinkedText text={campaign.description} className="mt-1.5 text-tremor-default leading-6 text-slate-700" />
+              ) : (
+                <p className="mt-1.5 text-tremor-default italic text-slate-400">Belum diisi.</p>
+              )}
             </div>
 
             <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -161,16 +180,24 @@ export default async function CampaignDetailPage({ params }: { params: { campaig
           <Card>
             <CardHeader title="Bahan untuk clipper" />
             <CardBody className="space-y-2">
-              <a href={campaign.youtubeSourceUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-tremor-default text-blue-600 hover:underline">
-                <PlatformIcon platform="YOUTUBE" className="text-red-500" /> Video sumber <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-              </a>
+              {campaign.youtubeSourceUrl ? (
+                <a href={campaign.youtubeSourceUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-tremor-default text-blue-600 hover:underline">
+                  <Link2 className="h-4 w-4" aria-hidden /> Link referensi sosmed <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                </a>
+              ) : null}
+              {campaign.appUrl ? (
+                <a href={campaign.appUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-tremor-default text-blue-600 hover:underline">
+                  <Globe className="h-4 w-4" aria-hidden /> Link game / aplikasi / web <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                </a>
+              ) : null}
               {campaign.materialsUrl ? (
                 <a href={campaign.materialsUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-tremor-default text-blue-600 hover:underline">
                   <FolderDown className="h-4 w-4" aria-hidden /> Folder bahan <ExternalLink className="h-3.5 w-3.5" aria-hidden />
                 </a>
-              ) : (
-                <p className="text-tremor-label text-slate-500">Belum ada link folder bahan.</p>
-              )}
+              ) : null}
+              {!campaign.youtubeSourceUrl && !campaign.appUrl && !campaign.materialsUrl ? (
+                <p className="text-tremor-label text-slate-500">Belum ada link referensi, game/aplikasi/web, atau folder bahan.</p>
+              ) : null}
             </CardBody>
           </Card>
 

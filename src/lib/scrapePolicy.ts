@@ -76,7 +76,7 @@ export function decideScrape(params: {
   const mode = effectiveSyncMode(platform, config.viewSyncMode, overrides);
   if (mode === "MANUAL") return { allowed: false, reason: "MANUAL_MODE" };
 
-  if (getRemainingQuota(config, now) <= 0) return { allowed: false, reason: "QUOTA_EXHAUSTED" };
+  // dailyScrapeQuota hanya bersifat informasi/acuan harian; jika melebihi target, pengecekan tetap berjalan.
 
   if (!initialCheck && !triggeredByAdmin && mode === "HYBRID" && submission.lastScrapedAt) {
     const elapsedMs = now.getTime() - submission.lastScrapedAt.getTime();

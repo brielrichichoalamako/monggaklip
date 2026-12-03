@@ -37,7 +37,7 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
     listMonitoredByClipper({ q: searchQuery(searchParams), page: parsePage(searchParams) }),
     listRecentSnapshots(10),
     recentScrapeLogs(10),
-    prisma.clipSubmission.count({ where: { status: "APPROVED" } }),
+    prisma.clipSubmission.count({ where: { status: "APPROVED", campaign: { status: "ACTIVE" } } }),
     listPendingReadings(parsePage(searchParams, "queue")),
     pendingReadingStats(),
   ]);
@@ -95,7 +95,7 @@ export default async function AdminViewsPage({ searchParams }: { searchParams: S
           value={`${formatInt(quotaUsed)} / ${formatInt(quotaLimit)}`}
           icon={<Gauge className="h-4 w-4" />}
           href="/admin/settings?tab=views#penyedia"
-          footer={<Progress value={quotaLimit > 0 ? quotaUsed / quotaLimit : 1} />}
+          footer={<Progress value={quotaLimit > 0 ? Math.min(1, quotaUsed / quotaLimit) : 0} />}
         />
         <KpiCard label="Jadwal pengecekan" value={<span className="text-xl">{VIEW_SYNC_MODE_LABELS[cfg.viewSyncMode]}</span>} hint={`Tiap video dicek setiap ${cfg.row.scrapeIntervalHours} jam`} icon={<Timer className="h-4 w-4" />} tone="violet" href="/admin/settings?tab=views" />
         <KpiCard label="Video dipantau" value={formatInt(tracked)} hint="Setoran disetujui di kampanye aktif" icon={<Activity className="h-4 w-4" />} tone="emerald" />

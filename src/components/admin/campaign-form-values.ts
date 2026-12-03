@@ -1,12 +1,14 @@
-import { PLATFORMS, type CutoffMode, type Platform, type SettlementMode } from "@/lib/constants";
+import { PLATFORMS, type CampaignStatus, type CutoffMode, type Platform, type SettlementMode } from "@/lib/constants";
 import { toDateInputValue } from "@/lib/format";
 import type { CampaignView } from "@/services/campaigns";
 
 export type CampaignFormInitial = {
   id?: string;
+  status?: CampaignStatus;
   title: string;
   description: string;
   youtubeSourceUrl: string;
+  appUrl: string;
   materialsUrl: string;
   thumbnailKey: string | null;
   thumbnailUrl: string | null;
@@ -28,6 +30,7 @@ export const EMPTY_CAMPAIGN: CampaignFormInitial = {
   title: "",
   description: "",
   youtubeSourceUrl: "",
+  appUrl: "",
   materialsUrl: "",
   thumbnailKey: null,
   thumbnailUrl: null,
@@ -54,13 +57,15 @@ export function campaignToFormInitial(c: CampaignView, settlementLocked = false)
   }
   return {
     id: c.id,
+    status: c.status,
     title: c.title,
     description: c.description,
-    youtubeSourceUrl: c.youtubeSourceUrl,
+    youtubeSourceUrl: c.youtubeSourceUrl ?? "",
+    appUrl: c.appUrl ?? "",
     materialsUrl: c.materialsUrl ?? "",
     thumbnailKey: c.thumbnailKey,
     thumbnailUrl: c.thumbnailKey ? `/api/media/campaigns/${c.id}?v=${c.updatedAt.getTime()}` : null,
-    totalBudget: String(Math.round(c.totalBudget)),
+    totalBudget: c.status === "DRAFT" && c.totalBudget === 0 ? "" : String(Math.round(c.totalBudget)),
     minViewsThreshold: String(c.minViewsThreshold),
     maxEarnPerVideo: c.maxEarnPerVideo === null ? "" : String(Math.round(c.maxEarnPerVideo)),
     maxViewsPerVideo: c.maxViewsPerVideo === null ? "" : String(c.maxViewsPerVideo),

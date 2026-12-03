@@ -109,23 +109,33 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
                     </div>
                   </Td>
                   <Td label="Budget" className="max-md:items-center">
-                    <div className="tabular mb-1 flex justify-between text-tremor-label text-slate-500">
-                      <span>{formatIDR(c.usedBudget)}</span>
-                      <span>{Math.round(c.budgetRatio * 100)}%</span>
-                    </div>
-                    <Progress value={c.budgetRatio} />
-                    <p className="tabular mt-1 text-tremor-label text-slate-400">dari {formatIDR(c.totalBudget)}</p>
+                    {c.status === "DRAFT" && c.totalBudget === 0 ? (
+                      <span className="text-tremor-label italic text-slate-400">Belum diatur</span>
+                    ) : (
+                      <>
+                        <div className="tabular mb-1 flex justify-between text-tremor-label text-slate-500">
+                          <span>{formatIDR(c.usedBudget)}</span>
+                          <span>{Math.round(c.budgetRatio * 100)}%</span>
+                        </div>
+                        <Progress value={c.budgetRatio} />
+                        <p className="tabular mt-1 text-tremor-label text-slate-400">dari {formatIDR(c.totalBudget)}</p>
+                      </>
+                    )}
                   </Td>
                   <Td label={TERMS.rateShort}>
                     <div className="flex flex-col gap-1 max-md:items-end">
-                      {c.rates
-                        .filter((r) => r.isEnabled)
-                        .map((r) => (
-                          <span key={r.platform} className="tabular inline-flex items-center gap-1.5 text-tremor-label text-slate-600">
-                            <PlatformIcon platform={r.platform} className="h-3.5 w-3.5 text-slate-500" />
-                            {formatIDR(r.cpmRate)}
-                          </span>
-                        ))}
+                      {c.rates.some((r) => r.isEnabled) ? (
+                        c.rates
+                          .filter((r) => r.isEnabled)
+                          .map((r) => (
+                            <span key={r.platform} className="tabular inline-flex items-center gap-1.5 text-tremor-label text-slate-600">
+                              <PlatformIcon platform={r.platform} className="h-3.5 w-3.5 text-slate-500" />
+                              {formatIDR(r.cpmRate)}
+                            </span>
+                          ))
+                      ) : (
+                        <span className="text-tremor-label italic text-slate-400">Belum diatur</span>
+                      )}
                     </div>
                   </Td>
                   <Td label="Setoran" className="tabular text-right">

@@ -109,7 +109,10 @@ export function LandingContentForm({ initial }: { initial: LandingContent }) {
     }
     await run(() => postJson("/api/admin/site-content", parsed.data), {
       success: "Konten landing disimpan dan langsung tayang",
-      onSuccess: () => setSaved(parsed.data),
+      onSuccess: () => {
+        setDraft(parsed.data);
+        setSaved(parsed.data);
+      },
     });
   }
 
@@ -117,7 +120,7 @@ export function LandingContentForm({ initial }: { initial: LandingContent }) {
 
   return (
     <DraftProvider value={{ draft, set }}>
-      <div className="grid gap-4 sm:gap-6 lg:grid-cols-[220px_1fr]">
+      <div data-unsaved-form={dirty ? "true" : undefined} className="grid gap-4 sm:gap-6 lg:grid-cols-[220px_1fr]">
         <nav aria-label="Bagian landing" className="lg:sticky lg:top-6 lg:self-start">
           <ul className="scroll-row -mx-4 gap-1 px-4 pb-1 sm:mx-0 sm:px-0 lg:flex-col lg:overflow-visible lg:pb-0">
             {TABS.map((t) => (

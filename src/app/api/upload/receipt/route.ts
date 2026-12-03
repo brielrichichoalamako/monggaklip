@@ -1,18 +1,14 @@
 import { jsonError, jsonOk } from "@/lib/http";
-import { getApiUser } from "@/lib/auth/session";
+import { guardMutation, MINUTE } from "@/lib/auth/apiGuard";
 import { MediaValidationError, saveReceiptImage } from "@/lib/storage/media";
-import { rateLimit } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Admin mengunggah bukti transfer. Respons berisi object key untuk dikirim saat menyetujui payout. */
 export async function POST(request: Request) {
-  const admin = await getApiUser("ADMIN");
-  if (!admin) return jsonError(403, "Hanya admin yang bisa mengunggah bukti transfer");
-
-  const limit = rateLimit(`upload:${admin.id}`, 60, 60 * 60_000);
-  if (!limit.ok) return jsonError(429, "Terlalu banyak unggahan. Coba lagi nanti.");
+  const g = await guardMutation(request, "ADMIN", { name: "upload-receipt", max: 60, windowMs: 60 * MINUTE });
+  if (!g.ok) return g.response;
 
   let form: FormData;
   try {

@@ -135,7 +135,8 @@ model Campaign {
   id                String    @id @default(cuid())
   title             String
   description       String    @db.Text
-  youtubeSourceUrl  String    @db.Text
+  youtubeSourceUrl  String?   @db.Text // link referensi konten/sosmed (YouTube, TikTok, Instagram, dll.), opsional
+  appUrl            String?   @db.Text // link game / aplikasi / web eksternal, opsional
   materialsUrl      String?   @db.Text // folder bahan eksternal (Google Drive / Dropbox), opsional
   thumbnailKey      String?   // object key relatif terhadap MEDIA_ROOT
   totalBudget       Decimal   @db.Decimal(18, 2)
@@ -147,7 +148,7 @@ model Campaign {
   cutoffMode        String    // BUDGET_EXHAUSTED | TIME_LIMIT
   cutoffDays        Int?
   endDate           DateTime?
-  status            String    @default("ACTIVE") // ACTIVE | PAUSED_BUDGET | PAUSED_MANUAL | COMPLETED
+  status            String    @default("ACTIVE") // DRAFT | ACTIVE | PAUSED_BUDGET | PAUSED_MANUAL | COMPLETED
   /// Cara pembayaran: semua kampanye MONTHLY (masuk saldo saat tutup buku). PER_VIDEO sudah dinonaktifkan.
   settlementMode    String    @default("MONTHLY")
   createdAt         DateTime  @default(now())

@@ -68,7 +68,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         (await prisma.user.findUnique({ where: { googleId } })) ?? (await prisma.user.findUnique({ where: { email } }));
 
       if (existing) {
-        if (!existing.isActive) return false;
+        if (!existing.isActive) return "/login?error=ACCOUNT_DISABLED";
         // Akun form yang emailnya belum diverifikasi bisa saja dibuat orang lain dengan email ini
         // (pre-hijacking). Saat pemilik sah masuk lewat Google, buang password lama itu; pemilik bisa
         // membuat password sendiri lewat "Lupa password".

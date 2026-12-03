@@ -25,7 +25,7 @@ export default async function OnboardingPage() {
     getLandingContent(),
   ]);
 
-  if (profile?.onboardingDoneAt) redirect("/dashboard");
+  if (profile?.whatsapp && profile?.onboardingDoneAt) redirect("/dashboard");
 
   const whatsapp = profile?.whatsapp ?? "";
   const brand = toBrandView(content.brand);

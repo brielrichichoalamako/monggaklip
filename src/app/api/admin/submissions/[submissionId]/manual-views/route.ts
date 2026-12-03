@@ -1,6 +1,6 @@
 import { manualViewsSchema } from "@/lib/validations/submission";
-import { getApiUser } from "@/lib/auth/session";
-import { jsonError, jsonOk, parseBody } from "@/lib/http";
+import { guardMutation, MINUTE } from "@/lib/auth/apiGuard";
+import { jsonError, jsonFromError, jsonOk, parseBody } from "@/lib/http";
 import { applyViewUpdate } from "@/services/viewUpdate";
 import { expirePendingReadings } from "@/services/viewReadings";
 
@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
  * Tidak memotong kuota scraper. Tercatat di ViewSnapshot dengan source ADMIN_MANUAL.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ submissionId: string }> }) {
-  const admin = await getApiUser("ADMIN");
-  if (!admin) return jsonError(403, "Hanya admin yang bisa mengisi views manual");
+  const g = await guardMutation(request, "ADMIN", { name: "admin-manual-views", max: 120, windowMs: 10 * MINUTE });
+  if (!g.ok) return g.response;
 
   const { submissionId } = await params;
   const parsed = await parseBody(request, manualViewsSchema.omit({ submissionId: true }));
@@ -29,7 +29,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
     await expirePendingReadings(submissionId, "Digantikan input views manual oleh admin");
     return jsonOk({ ok: true, result });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Gagal menyimpan views";
-    return jsonError(400, message);
+    return jsonFromError(err, "admin/manual-views", "Gagal menyimpan views");
   }
 }

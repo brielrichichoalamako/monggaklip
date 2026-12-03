@@ -26,8 +26,12 @@ export default async function EditCampaignPage({ params }: { params: { campaignI
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden /> {campaign.title}
           </Link>
         }
-        title="Edit kampanye"
-        description="Perubahan tarif berlaku untuk views berikutnya, tidak mengubah pembayaran yang sudah tercatat."
+        title={campaign.status === "DRAFT" ? "Edit draft kampanye" : "Edit kampanye"}
+        description={
+          campaign.status === "DRAFT"
+            ? "Kampanye ini masih berupa draft dan belum tampil ke clipper. Lengkapi isian lalu simpan draft atau langsung publikasikan."
+            : "Perubahan tarif berlaku untuk views berikutnya, tidak mengubah pembayaran yang sudah tercatat."
+        }
       />
       <Card>
         <CardBody className="p-4 sm:p-6">

@@ -37,13 +37,15 @@ export function ScrapingProviderCard({
       <CardBody className="space-y-5">
         <div>
           <div className="flex items-baseline justify-between gap-2">
-            <p className="text-tremor-default font-medium text-slate-900">Jatah pengecekan hari ini</p>
+            <p className="text-tremor-default font-medium text-slate-900">Pengecekan hari ini</p>
             <p className="tabular text-tremor-default text-slate-600">
               {formatInt(dailyUsed)} / {formatInt(dailyLimit)} video
             </p>
           </div>
-          <Progress className="mt-2" value={dailyLimit > 0 ? dailyUsed / dailyLimit : 1} />
-          <p className="mt-1.5 text-tremor-label text-slate-500">Batas harian dari aplikasi ini. Ubah lewat Edit pada kebijakan pengecekan.</p>
+          <Progress className="mt-2" value={dailyLimit > 0 ? Math.min(1, dailyUsed / dailyLimit) : 0} />
+          <p className="mt-1.5 text-tremor-label text-slate-500">
+            Hanya informasi pemakaian harian (tidak membatasi). Jika lebih dari {formatInt(dailyLimit)} video, pengecekan otomatis tetap berjalan selama kredit Apify mencukupi.
+          </p>
         </div>
 
         <div>

@@ -187,7 +187,7 @@ export async function getPerformance(filter: PerformanceFilter, now = new Date()
         distinct: ["campaignId"],
         select: { campaignId: true },
       }),
-      prisma.clipSubmission.count({ where: { ...subWhere, status: "APPROVED" } }),
+      prisma.clipSubmission.count({ where: { ...subWhere, status: "APPROVED", campaign: { status: "ACTIVE" } } }),
       prisma.clipSubmission.count({ where: { ...subWhere, status: { in: PAID } } }),
     ]);
 
@@ -765,7 +765,7 @@ export async function listCampaignFinance(params: {
   page: number;
   window: AnalyticsWindow;
 }): Promise<Paginated<CampaignFinanceRow>> {
-  const parts: Prisma.Sql[] = [Prisma.sql`1 = 1`];
+  const parts: Prisma.Sql[] = [Prisma.sql`cam.status <> 'DRAFT'`];
   if (params.status) parts.push(Prisma.sql`cam.status = ${params.status}`);
   if (params.q) parts.push(Prisma.sql`cam.title LIKE ${likeTerm(params.q)}`);
   const where = Prisma.join(parts, " AND ");

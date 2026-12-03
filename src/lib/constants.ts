@@ -10,7 +10,7 @@ export type Platform = (typeof PLATFORMS)[number];
 export const SOCIAL_ACCOUNT_STATUSES = ["PENDING", "VERIFIED", "REJECTED"] as const;
 export type SocialAccountStatus = (typeof SOCIAL_ACCOUNT_STATUSES)[number];
 
-export const CAMPAIGN_STATUSES = ["ACTIVE", "PAUSED_BUDGET", "PAUSED_MANUAL", "COMPLETED"] as const;
+export const CAMPAIGN_STATUSES = ["DRAFT", "ACTIVE", "PAUSED_BUDGET", "PAUSED_MANUAL", "COMPLETED"] as const;
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
 
 export const CUTOFF_MODES = ["BUDGET_EXHAUSTED", "TIME_LIMIT"] as const;
@@ -215,6 +215,7 @@ export const PLATFORM_LABELS: Record<Platform, string> = {
 };
 
 export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
+  DRAFT: "Draft",
   ACTIVE: "Aktif",
   PAUSED_BUDGET: "Dijeda (budget habis)",
   PAUSED_MANUAL: "Dijeda (manual)",
@@ -305,6 +306,7 @@ export const PAYOUT_STATUS_COLORS: Record<PayoutStatus, BadgeColor> = {
 };
 
 export const CAMPAIGN_STATUS_COLORS: Record<CampaignStatus, BadgeColor> = {
+  DRAFT: "slate",
   ACTIVE: "emerald",
   PAUSED_BUDGET: "amber",
   PAUSED_MANUAL: "slate",

@@ -7,13 +7,14 @@ import { paginate, type Paginated } from "@/lib/pagination";
 import { assertValidObjectKey, deleteMedia, MediaValidationError } from "@/lib/storage/media";
 import {
   CAMPAIGN_STATUSES,
+  PAID_SUBMISSION_STATUSES,
   PLATFORMS,
   type CampaignStatus,
   type CutoffMode,
   type Platform,
   type SettlementMode,
 } from "@/lib/constants";
-import type { CampaignInput } from "@/lib/validations/campaign";
+import { campaignSchema, type CampaignDraftInput, type CampaignInput } from "@/lib/validations/campaign";
 
 const campaignInclude = { platformRates: true } satisfies Prisma.CampaignInclude;
 type CampaignWithRates = Prisma.CampaignGetPayload<{ include: typeof campaignInclude }>;
@@ -24,7 +25,8 @@ export type CampaignView = {
   id: string;
   title: string;
   description: string;
-  youtubeSourceUrl: string;
+  youtubeSourceUrl: string | null;
+  appUrl: string | null;
   materialsUrl: string | null;
   thumbnailKey: string | null;
   totalBudget: number;
@@ -62,12 +64,13 @@ export function toCampaignView(c: CampaignWithRates): CampaignView {
     title: c.title,
     description: c.description,
     youtubeSourceUrl: c.youtubeSourceUrl,
+    appUrl: c.appUrl,
     materialsUrl: c.materialsUrl,
     thumbnailKey: c.thumbnailKey,
     totalBudget: total,
     usedBudget: used,
     remainingBudget: Math.max(0, total - used),
-    budgetRatio: total > 0 ? Math.min(1, used / total) : 1,
+    budgetRatio: total > 0 ? Math.min(1, used / total) : 0,
     minViewsThreshold: c.minViewsThreshold,
     maxEarnPerVideo: c.maxEarnPerVideo === null ? null : Number(c.maxEarnPerVideo),
     maxViewsPerVideo: c.maxViewsPerVideo,
@@ -94,7 +97,7 @@ function checkThumbnailKey(key: string | null | undefined): string | null {
   return key;
 }
 
-function uniqueRates(input: CampaignInput) {
+function uniqueRates(input: Pick<CampaignDraftInput, "platformRates">) {
   const seen = new Set<string>();
   for (const r of input.platformRates) {
     if (seen.has(r.platform)) throw new ServiceError("Tarif platform ganda. Setiap platform hanya boleh sekali.");
@@ -103,11 +106,12 @@ function uniqueRates(input: CampaignInput) {
   return input.platformRates;
 }
 
-function baseData(input: CampaignInput) {
+function baseData(input: CampaignInput | CampaignDraftInput) {
   return {
     title: input.title,
     description: input.description,
-    youtubeSourceUrl: input.youtubeSourceUrl,
+    youtubeSourceUrl: input.youtubeSourceUrl ?? null,
+    appUrl: input.appUrl ?? null,
     materialsUrl: input.materialsUrl ?? null,
     thumbnailKey: checkThumbnailKey(input.thumbnailKey),
     totalBudget: input.totalBudget,
@@ -130,15 +134,18 @@ export async function hasRecordedEarnings(campaignId: string, tx: Prisma.Transac
   return Boolean(found);
 }
 
-export async function createCampaign(input: CampaignInput): Promise<CampaignView> {
+export async function createCampaign(
+  input: CampaignInput | CampaignDraftInput,
+  mode: "DRAFT" | "ACTIVE" = "ACTIVE",
+): Promise<CampaignView> {
   const rates = uniqueRates(input);
-  if (input.endDate && input.endDate.getTime() <= Date.now()) {
+  if (mode === "ACTIVE" && input.endDate && input.endDate.getTime() <= Date.now()) {
     throw new ServiceError("Tanggal berakhir harus di masa depan");
   }
   const created = await prisma.campaign.create({
     data: {
       ...baseData(input),
-      status: "ACTIVE",
+      status: mode,
       platformRates: {
         create: rates.map((r) => ({ platform: r.platform, cpmRate: r.cpmRate, isEnabled: r.isEnabled })),
       },
@@ -148,24 +155,49 @@ export async function createCampaign(input: CampaignInput): Promise<CampaignView
   return toCampaignView(created);
 }
 
-export async function updateCampaign(id: string, input: CampaignInput): Promise<CampaignView> {
+export async function updateCampaign(
+  id: string,
+  input: CampaignInput | CampaignDraftInput,
+  opts: { targetStatus?: "DRAFT" | "ACTIVE" } = {},
+): Promise<CampaignView> {
   const rates = uniqueRates(input);
   const data = baseData(input);
+  const includedPlatforms = new Set(rates.map((r) => r.platform));
 
   const { view, oldThumbnail } = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM Campaign WHERE id = ${id} FOR UPDATE`;
     const current = await tx.campaign.findUnique({ where: { id } });
     if (!current) throw new ServiceError("Kampanye tidak ditemukan", 404);
+    if (opts.targetStatus === "DRAFT" && current.status !== "DRAFT") {
+      throw new ServiceError("Kampanye yang sudah dipublikasikan tidak bisa dikembalikan ke draft");
+    }
+    const publishingDraft = current.status === "DRAFT" && opts.targetStatus === "ACTIVE";
+    if (publishingDraft && input.endDate && input.endDate.getTime() <= Date.now()) {
+      throw new ServiceError("Tanggal berakhir harus di masa depan");
+    }
     if (input.totalBudget < Number(current.usedBudget)) {
       throw new ServiceError("Total budget tidak boleh lebih kecil dari budget yang sudah terpakai");
     }
 
-    await tx.campaign.update({ where: { id }, data });
+    await tx.campaign.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(publishingDraft ? { status: "ACTIVE" } : {}),
+      },
+    });
     for (const r of rates) {
       await tx.campaignPlatformRate.upsert({
         where: { campaignId_platform: { campaignId: id, platform: r.platform } },
         update: { cpmRate: r.cpmRate, isEnabled: r.isEnabled },
         create: { campaignId: id, platform: r.platform, cpmRate: r.cpmRate, isEnabled: r.isEnabled },
+      });
+    }
+    const omitted = PLATFORMS.filter((p) => !includedPlatforms.has(p));
+    if (omitted.length > 0) {
+      await tx.campaignPlatformRate.updateMany({
+        where: { campaignId: id, platform: { in: omitted } },
+        data: { isEnabled: false },
       });
     }
     const updated = await tx.campaign.findUniqueOrThrow({ where: { id }, include: campaignInclude });
@@ -200,16 +232,46 @@ export async function deleteCampaign(id: string): Promise<void> {
   if (thumbnail) await deleteMedia(thumbnail).catch(() => undefined);
 }
 
-/** Admin hanya boleh memilih ACTIVE, PAUSED_MANUAL, atau COMPLETED. PAUSED_BUDGET diatur sistem. */
+/** Admin hanya boleh memilih ACTIVE, PAUSED_MANUAL, atau COMPLETED. PAUSED_BUDGET diatur sistem dan DRAFT tidak bisa dipilih setelah tayang. */
 export async function setCampaignStatus(id: string, status: CampaignStatus): Promise<CampaignView> {
   if (status === "PAUSED_BUDGET") throw new ServiceError("Status ini diatur otomatis oleh sistem");
+  if (status === "DRAFT") throw new ServiceError("Kampanye yang sudah dibuat tidak bisa diubah ke draft lewat tombol status");
 
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM Campaign WHERE id = ${id} FOR UPDATE`;
-    const current = await tx.campaign.findUnique({ where: { id } });
+    const current = await tx.campaign.findUnique({ where: { id }, include: campaignInclude });
     if (!current) throw new ServiceError("Kampanye tidak ditemukan", 404);
     if (current.status === "COMPLETED" && status !== "COMPLETED") {
       throw new ServiceError("Kampanye yang sudah selesai tidak bisa diaktifkan lagi");
+    }
+    if (current.status === "DRAFT") {
+      if (status !== "ACTIVE") {
+        throw new ServiceError("Kampanye draft hanya bisa dipublikasikan atau dihapus");
+      }
+      const parsed = campaignSchema.safeParse({
+        title: current.title,
+        description: current.description,
+        youtubeSourceUrl: current.youtubeSourceUrl,
+        appUrl: current.appUrl,
+        materialsUrl: current.materialsUrl,
+        thumbnailKey: current.thumbnailKey,
+        totalBudget: Number(current.totalBudget),
+        minViewsThreshold: current.minViewsThreshold,
+        maxEarnPerVideo: current.maxEarnPerVideo === null ? undefined : Number(current.maxEarnPerVideo),
+        maxViewsPerVideo: current.maxViewsPerVideo ?? undefined,
+        cutoffMode: current.cutoffMode,
+        settlementMode: current.settlementMode,
+        cutoffDays: current.cutoffDays ?? undefined,
+        endDate: current.endDate,
+        platformRates: current.platformRates.map((r) => ({
+          platform: r.platform,
+          cpmRate: Number(r.cpmRate),
+          isEnabled: r.isEnabled,
+        })),
+      });
+      if (!parsed.success) {
+        throw new ServiceError(`Lengkapi kampanye dulu sebelum dipublikasikan: ${parsed.error.issues[0]?.message ?? "data belum lengkap"}`);
+      }
     }
     if (status === "ACTIVE") {
       if (shouldPauseForBudget({ totalBudget: Number(current.totalBudget), usedBudget: Number(current.usedBudget) })) {
@@ -301,8 +363,15 @@ export type CampaignStats = {
 export async function getCampaignStats(id: string): Promise<CampaignStats> {
   const [byStatus, sums, clippers] = await Promise.all([
     prisma.clipSubmission.groupBy({ by: ["status"], where: { campaignId: id }, _count: { _all: true } }),
-    prisma.clipSubmission.aggregate({ where: { campaignId: id }, _sum: { currentViews: true, totalEarned: true } }),
-    prisma.clipSubmission.findMany({ where: { campaignId: id }, distinct: ["clipperId"], select: { clipperId: true } }),
+    prisma.clipSubmission.aggregate({
+      where: { campaignId: id, status: { in: [...PAID_SUBMISSION_STATUSES] } },
+      _sum: { currentViews: true, totalEarned: true },
+    }),
+    prisma.clipSubmission.findMany({
+      where: { campaignId: id, status: { not: "REJECTED" } },
+      distinct: ["clipperId"],
+      select: { clipperId: true },
+    }),
   ]);
   return {
     byStatus: Object.fromEntries(byStatus.map((s) => [s.status, s._count._all])),

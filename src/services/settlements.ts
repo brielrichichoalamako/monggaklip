@@ -43,8 +43,6 @@ const fromCents = (c: number) => roundMoney(c / 100);
 // Kunci sederhana per periode di dalam proses agar cron dan klik admin tidak berjalan bersamaan.
 const activeClosures = new Set<string>();
 
-type CampaignRow = { campaignId: string; periodKey: string; subs: unknown; v: unknown; e: unknown };
-
 export type AccruedCampaign = { campaignId: string; title: string; submissions: number; views: number; amount: number };
 export type AccruedSummary = {
   total: number;
@@ -61,44 +59,46 @@ async function campaignTitles(ids: string[]): Promise<Map<string, string>> {
 
 /** Pendapatan clipper yang menunggu tutup buku, dengan rincian per kampanye dan per periode. */
 export async function getAccrued(clipperId: string): Promise<AccruedSummary> {
-  const rows = await prisma.$queryRaw<CampaignRow[]>`
-    SELECT c.campaignId AS campaignId, s.periodKey AS periodKey, COUNT(DISTINCT s.submissionId) AS subs,
-           SUM(s.deltaViews) AS v, SUM(s.calculatedEarnings) AS e
-    FROM ViewSnapshot s JOIN ClipSubmission c ON c.id = s.submissionId
-    WHERE s.settlementStatus = 'UNSETTLED' AND c.clipperId = ${clipperId}
-    GROUP BY c.campaignId, s.periodKey`;
+  const [periodRows, campaignRows] = await Promise.all([
+    prisma.$queryRaw<Array<{ periodKey: string; e: unknown }>>`
+      SELECT s.periodKey AS periodKey, SUM(s.calculatedEarnings) AS e
+      FROM ViewSnapshot s JOIN ClipSubmission c ON c.id = s.submissionId
+      WHERE s.settlementStatus = 'UNSETTLED' AND c.clipperId = ${clipperId}
+      GROUP BY s.periodKey`,
+    prisma.$queryRaw<Array<{ campaignId: string; subs: unknown; v: unknown; e: unknown }>>`
+      SELECT c.campaignId AS campaignId, COUNT(DISTINCT s.submissionId) AS subs,
+             SUM(s.deltaViews) AS v, SUM(s.calculatedEarnings) AS e
+      FROM ViewSnapshot s JOIN ClipSubmission c ON c.id = s.submissionId
+      WHERE s.settlementStatus = 'UNSETTLED' AND c.clipperId = ${clipperId}
+      GROUP BY c.campaignId`,
+  ]);
 
-  const titles = await campaignTitles([...new Set(rows.map((r) => r.campaignId))]);
-  const byCampaign = new Map<string, { submissions: number; views: number; cents: number }>();
-  const byPeriod = new Map<string, number>();
+  const titles = await campaignTitles(campaignRows.map((r) => r.campaignId));
   let cents = 0;
   let views = 0;
-  for (const r of rows) {
-    const c = toCents(r.e);
-    cents += c;
-    views += Number(r.v ?? 0);
-    byPeriod.set(r.periodKey, (byPeriod.get(r.periodKey) ?? 0) + c);
-    const cur = byCampaign.get(r.campaignId) ?? { submissions: 0, views: 0, cents: 0 };
-    byCampaign.set(r.campaignId, {
-      submissions: Math.max(cur.submissions, Number(r.subs ?? 0)),
-      views: cur.views + Number(r.v ?? 0),
-      cents: cur.cents + c,
-    });
-  }
+  const byCampaign: AccruedCampaign[] = campaignRows
+    .map((r) => {
+      const c = toCents(r.e);
+      const v = Number(r.v ?? 0);
+      cents += c;
+      views += v;
+      return {
+        campaignId: r.campaignId,
+        title: titles.get(r.campaignId) ?? "Kampanye",
+        submissions: Number(r.subs ?? 0),
+        views: v,
+        amount: fromCents(c),
+      };
+    })
+    .sort((a, b) => b.amount - a.amount);
 
   return {
     total: fromCents(cents),
     views,
-    byPeriod: [...byPeriod.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([periodKey, c]) => ({ periodKey, amount: fromCents(c) })),
-    byCampaign: [...byCampaign.entries()]
-      .map(([campaignId, v]) => ({
-        campaignId,
-        title: titles.get(campaignId) ?? "Kampanye",
-        submissions: v.submissions,
-        views: v.views,
-        amount: fromCents(v.cents),
-      }))
-      .sort((a, b) => b.amount - a.amount),
+    byPeriod: periodRows
+      .map((r) => ({ periodKey: r.periodKey, amount: fromCents(toCents(r.e)) }))
+      .sort((a, b) => a.periodKey.localeCompare(b.periodKey)),
+    byCampaign,
   };
 }
 
@@ -340,7 +340,8 @@ export async function previewPeriod(key: string, page = 1, now = new Date()): Pr
       select: { clipperId: true, totalViews: true, totalAmount: true },
     }),
     prisma.payoutRequest.findMany({
-      where: { periodKey: key },
+      where: { periodKey: key, status: { not: "REJECTED" } },
+      orderBy: { createdAt: "desc" },
       select: { userId: true, status: true, amountRequested: true, netTransferAmount: true },
     }),
     countMonthlyReadings(key, "PENDING", cutoffDay),
@@ -417,10 +418,12 @@ export async function previewPeriod(key: string, page = 1, now = new Date()): Pr
     let prediction: PayoutPrediction;
     if (existingPay) {
       prediction = "PAYOUT_CREATED";
-      if (existingPay.status !== "REJECTED") {
-        autoPayoutCount += 1;
-        autoPayoutCents += toCents(existingPay.netTransferAmount);
-      }
+      autoPayoutCount += 1;
+      autoPayoutCents += toCents(existingPay.netTransferAmount);
+    } else if (status === "CLOSED") {
+      // Periode sudah ditutup dan clipper ini tidak masuk antrean transfer saat tutup buku -> statusnya rollover.
+      prediction = !bankSet.has(id) ? "ROLLOVER_NO_BANK" : "ROLLOVER_MIN_AMOUNT";
+      rolloverCount += 1;
     } else if (pendingPayoutSet.has(id)) {
       prediction = "HAS_PENDING_PAYOUT";
     } else if (!bankSet.has(id)) {

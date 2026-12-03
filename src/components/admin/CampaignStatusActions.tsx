@@ -15,6 +15,14 @@ export function CampaignStatusActions({ campaignId, status }: { campaignId: stri
 
   if (status === "COMPLETED") return null;
 
+  if (status === "DRAFT") {
+    return (
+      <Button size="sm" pending={pending} onClick={() => change("ACTIVE")}>
+        <Play className="h-3.5 w-3.5" aria-hidden /> Publikasikan
+      </Button>
+    );
+  }
+
   return (
     <>
       {status === "ACTIVE" ? (

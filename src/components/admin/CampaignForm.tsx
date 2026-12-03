@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,7 @@ import { IMAGE_FORMAT_NOTE, IMAGE_SPECS } from "@/lib/siteContent/imageSpecs";
 import { PlatformIcon } from "@/components/ui/brand";
 import { sendJson } from "@/lib/client/api";
 import { formatIDR } from "@/lib/finance";
-import { CalendarClock, Zap } from "lucide-react";
+import { CalendarClock, FileText, RotateCcw, Send, Zap } from "lucide-react";
 import {
   PLATFORM_LABELS,
   PLATFORMS,
@@ -22,7 +22,7 @@ import {
   TERMS,
   type Platform,
 } from "@/lib/constants";
-import { campaignSchema } from "@/lib/validations/campaign";
+import { campaignDraftSchema, campaignSchema } from "@/lib/validations/campaign";
 import { cn } from "@/lib/utils";
 import type { CampaignFormInitial } from "@/components/admin/campaign-form-values";
 
@@ -31,13 +31,104 @@ function num(v: string): string {
   return v.replace(/[^\d]/g, "");
 }
 
+type LocalBackup = {
+  v: CampaignFormInitial;
+  thumbnailKey: string | null;
+  savedAt: number;
+};
+
+function serializeForm(v: CampaignFormInitial, thumbnailKey: string | null): string {
+  return JSON.stringify({
+    title: v.title,
+    description: v.description,
+    youtubeSourceUrl: v.youtubeSourceUrl,
+    appUrl: v.appUrl,
+    materialsUrl: v.materialsUrl,
+    thumbnailKey,
+    totalBudget: v.totalBudget,
+    minViewsThreshold: v.minViewsThreshold,
+    maxEarnPerVideo: v.maxEarnPerVideo,
+    maxViewsPerVideo: v.maxViewsPerVideo,
+    endDate: v.endDate,
+    settlementMode: v.settlementMode,
+    rates: v.rates,
+  });
+}
+
 export function CampaignForm({ initial, cutoffDay = null }: { initial: CampaignFormInitial; cutoffDay?: number | null }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [thumbnailKey, setThumbnailKey] = useState<string | null>(initial.thumbnailKey);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [pending, setPending] = useState(false);
+  const [pendingMode, setPendingMode] = useState<"DRAFT" | "ACTIVE" | null>(null);
+  const [recovered, setRecovered] = useState<LocalBackup | null>(null);
   const isEdit = Boolean(initial.id);
+  const isDraft = !isEdit || initial.status === "DRAFT";
+  const pending = pendingMode !== null;
+  const storageKey = isEdit ? `mk_campaign_form_draft_${initial.id}` : "mk_campaign_form_draft_new";
+  const initialSnapshot = useMemo(() => serializeForm(initial, initial.thumbnailKey), [initial]);
+  const currentSnapshot = useMemo(() => serializeForm(v, thumbnailKey), [v, thumbnailKey]);
+  const dirty = currentSnapshot !== initialSnapshot;
+  const submittedRef = useRef(false);
+
+  // Periksa cadangan lokal jika browser sempat tertutup/termuat ulang saat mengisi form.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as LocalBackup;
+      if (!parsed || typeof parsed !== "object" || !parsed.v) return;
+      if (serializeForm(parsed.v, parsed.thumbnailKey ?? null) === initialSnapshot) {
+        window.localStorage.removeItem(storageKey);
+        return;
+      }
+      setRecovered(parsed);
+    } catch {
+      /* penyimpanan browser tidak tersedia */
+    }
+  }, [storageKey, initialSnapshot]);
+
+  // Simpan cadangan lokal otomatis saat pengguna mengetik agar tulisan tidak hilang meski tab tertutup.
+  useEffect(() => {
+    if (submittedRef.current) return;
+    try {
+      if (!dirty) {
+        if (!recovered) window.localStorage.removeItem(storageKey);
+        return;
+      }
+      const backup: LocalBackup = { v, thumbnailKey, savedAt: Date.now() };
+      window.localStorage.setItem(storageKey, JSON.stringify(backup));
+    } catch {
+      /* abaikan bila kuota localStorage penuh */
+    }
+  }, [dirty, v, thumbnailKey, storageKey, recovered]);
+
+  // Peringatan sebelum menutup tab jika masih ada perubahan yang belum disimpan.
+  useEffect(() => {
+    if (!dirty || pending) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty, pending]);
+
+  function clearBackup() {
+    try {
+      window.localStorage.removeItem(storageKey);
+    } catch {
+      /* abaikan */
+    }
+    setRecovered(null);
+  }
+
+  function restoreBackup() {
+    if (!recovered) return;
+    setV({ ...initial, ...recovered.v, id: initial.id, status: initial.status, settlementLocked: initial.settlementLocked, usedBudget: initial.usedBudget });
+    setThumbnailKey(recovered.thumbnailKey ?? initial.thumbnailKey);
+    setRecovered(null);
+    toast.success("Isian sebelumnya berhasil dipulihkan");
+  }
 
   const set = <K extends keyof CampaignFormInitial>(k: K, value: CampaignFormInitial[K]) => setV((p) => ({ ...p, [k]: value }));
   const setRate = (p: Platform, patch: Partial<{ enabled: boolean; cpm: string }>) =>
@@ -54,12 +145,13 @@ export function CampaignForm({ initial, cutoffDay = null }: { initial: CampaignF
     };
   }, [v]);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitMode(mode: "DRAFT" | "ACTIVE") {
     const payload = {
+      status: mode,
       title: v.title,
       description: v.description,
       youtubeSourceUrl: v.youtubeSourceUrl,
+      appUrl: v.appUrl,
       materialsUrl: v.materialsUrl,
       thumbnailKey,
       totalBudget: num(v.totalBudget),
@@ -74,7 +166,7 @@ export function CampaignForm({ initial, cutoffDay = null }: { initial: CampaignF
       platformRates: PLATFORMS.map((p) => ({ platform: p, cpmRate: num(v.rates[p].cpm) || "0", isEnabled: v.rates[p].enabled })),
     };
 
-    const parsed = campaignSchema.safeParse(payload);
+    const parsed = mode === "DRAFT" ? campaignDraftSchema.safeParse(payload) : campaignSchema.safeParse(payload);
     if (!parsed.success) {
       const map: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
@@ -86,20 +178,22 @@ export function CampaignForm({ initial, cutoffDay = null }: { initial: CampaignF
       return;
     }
     setErrors({});
-    setPending(true);
+    setPendingMode(mode);
     const res = isEdit
       ? await sendJson(`/api/admin/campaigns/${initial.id}`, payload, "PATCH")
       : await sendJson<{ id: string }>("/api/admin/campaigns", payload, "POST");
 
     if (!res.ok) {
-      setPending(false);
+      setPendingMode(null);
       toast.error(res.message);
       return;
     }
+    submittedRef.current = true;
+    clearBackup();
     toast.success(res.message ?? "Tersimpan");
     const id = isEdit ? initial.id : "id" in res && typeof res.id === "string" ? res.id : null;
     if (!id) {
-      setPending(false);
+      setPendingMode(null);
       router.refresh();
       return;
     }
@@ -107,8 +201,31 @@ export function CampaignForm({ initial, cutoffDay = null }: { initial: CampaignF
     router.refresh();
   }
 
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    void submitMode("ACTIVE");
+  }
+
   return (
-    <form onSubmit={submit} noValidate className="space-y-6 sm:space-y-8">
+    <form onSubmit={submit} noValidate data-unsaved-form={dirty ? "true" : undefined} className="space-y-6 sm:space-y-8">
+      {recovered ? (
+        <div className="flex flex-col gap-3 rounded-tremor-default border border-blue-200 bg-blue-50/80 px-4 py-3 text-tremor-default text-blue-900 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="font-medium">Ditemukan isian form sebelumnya yang belum tersimpan</p>
+            <p className="text-tremor-label text-blue-800/80">
+              {recovered.v.title ? `Judul: "${recovered.v.title}". ` : ""}Anda dapat memulihkannya atau mengabaikannya.
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={clearBackup}>
+              Abaikan
+            </Button>
+            <Button type="button" size="sm" onClick={restoreBackup}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden /> Pulihkan
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <section className="grid gap-5 lg:grid-cols-3">
         <div className="lg:col-span-1">
           <h3 className="text-tremor-default font-semibold text-slate-900">Informasi kampanye</h3>
@@ -118,17 +235,43 @@ export function CampaignForm({ initial, cutoffDay = null }: { initial: CampaignF
           <Field label="Judul" htmlFor="title" error={errors.title}>
             <Input id="title" value={v.title} onChange={(e) => set("title", e.target.value)} placeholder="Contoh: Podcast Mongga Eps. 12" maxLength={150} />
           </Field>
-          <Field label="Deskripsi & aturan" htmlFor="description" error={errors.description} hint="Jelaskan gaya klip, durasi, hashtag wajib, dan larangan.">
+          <Field
+            label="Deskripsi & aturan"
+            htmlFor="description"
+            error={errors.description}
+            hint="Jelaskan gaya klip, durasi, hashtag wajib, larangan, atau tempel link video/bahan yang bisa diklip clipper (otomatis jadi link yang bisa diklik)."
+          >
             <Textarea id="description" rows={6} value={v.description} onChange={(e) => set("description", e.target.value)} maxLength={5000} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Link video sumber (YouTube)" htmlFor="yt" error={errors.youtubeSourceUrl}>
-              <Input id="yt" type="url" value={v.youtubeSourceUrl} onChange={(e) => set("youtubeSourceUrl", e.target.value)} placeholder="https://youtube.com/watch?v=..." />
+            <Field
+              label="Link referensi sosmed"
+              htmlFor="yt"
+              optional
+              error={errors.youtubeSourceUrl}
+              hint="YouTube, TikTok, Instagram, X, atau link konten sosmed lainnya."
+            >
+              <Input
+                id="yt"
+                type="url"
+                value={v.youtubeSourceUrl}
+                onChange={(e) => set("youtubeSourceUrl", e.target.value)}
+                placeholder="https://youtube.com/... atau https://tiktok.com/..."
+              />
             </Field>
-            <Field label="Link folder bahan" htmlFor="materials" optional error={errors.materialsUrl} hint="Google Drive / Dropbox berisi video mentah, logo, musik.">
-              <Input id="materials" type="url" value={v.materialsUrl} onChange={(e) => set("materialsUrl", e.target.value)} placeholder="https://drive.google.com/..." />
+            <Field
+              label="Link game / aplikasi / web"
+              htmlFor="appUrl"
+              optional
+              error={errors.appUrl}
+              hint="Link Play Store, App Store, website, atau halaman produk terkait."
+            >
+              <Input id="appUrl" type="url" value={v.appUrl} onChange={(e) => set("appUrl", e.target.value)} placeholder="https://..." />
             </Field>
           </div>
+          <Field label="Link folder bahan" htmlFor="materials" optional error={errors.materialsUrl} hint="Google Drive / Dropbox berisi video mentah, logo, musik.">
+            <Input id="materials" type="url" value={v.materialsUrl} onChange={(e) => set("materialsUrl", e.target.value)} placeholder="https://drive.google.com/..." />
+          </Field>
           <Field label="Thumbnail" optional error={errors.thumbnailKey}>
             <ImageUpload
               endpoint="/api/upload/campaign-thumbnail"
@@ -300,11 +443,30 @@ export function CampaignForm({ initial, cutoffDay = null }: { initial: CampaignF
       </section>
 
       <div className="sticky bottom-0 -mx-4 flex flex-col-reverse gap-2 border-t border-slate-100 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:static sm:mx-0 sm:flex-row sm:justify-end sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5 sm:backdrop-blur-none">
-        <Button type="button" variant="outline" asChild>
+        <Button type="button" variant="outline" asChild disabled={pending}>
           <Link href={isEdit ? `/admin/campaigns/${initial.id}` : "/admin/campaigns"}>Batal</Link>
         </Button>
-        <Button type="submit" pending={pending}>
-          {pending ? "Menyimpan..." : isEdit ? "Simpan perubahan" : "Buat kampanye"}
+        {isDraft ? (
+          <Button
+            type="button"
+            variant="outline"
+            pending={pendingMode === "DRAFT"}
+            disabled={pending}
+            onClick={() => void submitMode("DRAFT")}
+          >
+            <FileText className="h-4 w-4" aria-hidden />
+            {pendingMode === "DRAFT" ? "Menyimpan draft..." : "Simpan sebagai draft"}
+          </Button>
+        ) : null}
+        <Button type="submit" pending={pendingMode === "ACTIVE"} disabled={pending}>
+          {isDraft ? <Send className="h-4 w-4" aria-hidden /> : null}
+          {pendingMode === "ACTIVE"
+            ? isDraft
+              ? "Mempublikasikan..."
+              : "Menyimpan..."
+            : isDraft
+              ? "Publikasikan kampanye"
+              : "Simpan perubahan"}
         </Button>
       </div>
     </form>

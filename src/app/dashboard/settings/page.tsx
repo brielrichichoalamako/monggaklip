@@ -3,6 +3,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { ProfileForm } from "@/components/profile/ProfileForm";
 import { BankAccountForm, SocialAccountsManager } from "@/components/clipper/SettingsForms";
+import { DeleteAccountSection } from "@/components/clipper/DeleteAccountSection";
 import { requireRole } from "@/lib/auth/session";
 import { resolveAvatarUrl } from "@/lib/avatar";
 import { prisma } from "@/lib/prisma";
@@ -74,6 +75,13 @@ export default async function ClipperSettingsPage() {
                 submissionCount: a._count.submissions,
               }))}
             />
+          </CardBody>
+        </Card>
+
+        <Card id="hapus-akun" className="scroll-mt-24 border-red-200/80">
+          <CardHeader title="Zona bahaya" description="Penghapusan akun bersifat permanen dan tidak bisa dibatalkan." />
+          <CardBody>
+            <DeleteAccountSection />
           </CardBody>
         </Card>
       </div>

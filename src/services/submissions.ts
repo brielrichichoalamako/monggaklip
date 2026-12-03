@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isUniqueViolation, ServiceError } from "@/lib/errors";
 import { paginate, type Paginated } from "@/lib/pagination";
-import { PLATFORM_LABELS, type Platform, type ReadingFlag, type SubmissionStatus } from "@/lib/constants";
+import { ESTIMATE_READING_STATUSES, PLATFORM_LABELS, type Platform, type ReadingFlag, type SubmissionStatus } from "@/lib/constants";
 import { computeViewEarnings, roundMoney } from "@/lib/finance";
 import { assessReading } from "@/lib/viewReview";
 import type { SubmissionCreateInput } from "@/lib/validations/submission";
@@ -44,6 +44,14 @@ export async function createSubmission(clipperId: string, input: SubmissionCreat
       throw new ServiceError(`Video ini bukan milik akun @${account.username}`);
     }
   }
+
+  const duplicate = await prisma.clipSubmission.findFirst({
+    where: {
+      OR: [{ videoUrl: parsed.normalizedUrl }, { platform, videoPlatformId: parsed.videoPlatformId }],
+    },
+    select: { id: true },
+  });
+  if (duplicate) throw new ServiceError("Video ini sudah pernah disetor");
 
   const pending = await prisma.clipSubmission.count({
     where: { clipperId, campaignId: campaign.id, status: "PENDING_REVIEW" },
@@ -405,7 +413,7 @@ export async function listSubmissionsAdmin(params: {
 }
 
 const clipperInclude = {
-  campaign: { select: { id: true, title: true, minViewsThreshold: true } },
+  campaign: { select: { id: true, title: true, minViewsThreshold: true, status: true, endDate: true } },
   socialAccount: { select: { username: true } },
 } satisfies Prisma.ClipSubmissionInclude;
 
@@ -421,7 +429,7 @@ export async function pendingReadingsFor(submissionIds: string[]): Promise<Map<s
   const map = new Map<string, PendingReadingInfo>();
   if (submissionIds.length === 0) return map;
   const rows = await prisma.viewReading.findMany({
-    where: { submissionId: { in: submissionIds }, status: "PENDING" },
+    where: { submissionId: { in: submissionIds }, status: { in: [...ESTIMATE_READING_STATUSES] } },
     orderBy: { createdAt: "desc" },
     select: { submissionId: true, latestViews: true, estimatedEarnings: true },
   });
@@ -546,6 +554,7 @@ export type MonitoredClipper = {
 export async function listMonitoredByClipper(params: { q?: string; page: number }): Promise<Paginated<MonitoredClipper>> {
   const where: Prisma.ClipSubmissionWhereInput = {
     status: "APPROVED",
+    campaign: { status: "ACTIVE" },
     ...(params.q
       ? {
           OR: [

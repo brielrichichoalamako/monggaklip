@@ -14,7 +14,7 @@ import { requireRole } from "@/lib/auth/session";
 import { formatIDR, formatInt, formatRatePerView } from "@/lib/finance";
 import { formatDate, formatRelative, shortUrl } from "@/lib/format";
 import { parsePage, pickParam, type SearchParams } from "@/lib/pagination";
-import { SUBMISSION_STATUS_LABELS, SUBMISSION_STATUSES } from "@/lib/constants";
+import { PAID_SUBMISSION_STATUSES, SUBMISSION_STATUS_LABELS, SUBMISSION_STATUSES } from "@/lib/constants";
 import { countSubmissionsByStatus, listSubmissionsClipper } from "@/services/submissions";
 
 export const metadata = { title: "Setoran saya" };
@@ -74,7 +74,9 @@ export default async function ClipperSubmissionsPage({ searchParams }: { searchP
             </THead>
             <TBody>
               {data.items.map((s) => {
+                const isPaid = (PAID_SUBMISSION_STATUSES as readonly string[]).includes(s.status);
                 const belowThreshold = s.status === "APPROVED" && s.currentViews < s.campaign.minViewsThreshold;
+                const campaignOpen = s.campaign.status === "ACTIVE" && (!s.campaign.endDate || s.campaign.endDate.getTime() > Date.now());
                 return (
                   <Tr key={s.id}>
                     <Td>
@@ -87,9 +89,15 @@ export default async function ClipperSubmissionsPage({ searchParams }: { searchP
                             <span className="truncate">{shortUrl(s.videoUrl, 36)}</span>
                             <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
                           </a>
-                          <Link href={`/dashboard/campaigns/${s.campaign.id}`} className="block max-w-[260px] truncate text-tremor-label text-slate-500 hover:text-blue-600">
-                            {s.campaign.title} · @{s.socialAccount.username}
-                          </Link>
+                          {campaignOpen ? (
+                            <Link href={`/dashboard/campaigns/${s.campaign.id}`} className="block max-w-[260px] truncate text-tremor-label text-slate-500 hover:text-blue-600">
+                              {s.campaign.title} · @{s.socialAccount.username}
+                            </Link>
+                          ) : (
+                            <span className="block max-w-[260px] truncate text-tremor-label text-slate-500">
+                              {s.campaign.title} · @{s.socialAccount.username}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </Td>
@@ -132,7 +140,7 @@ export default async function ClipperSubmissionsPage({ searchParams }: { searchP
                           <span className="font-medium text-slate-700">{formatIDR(s.previewEarnings)}</span>
                           <p className="text-tremor-label font-normal text-slate-400">perkiraan, setelah disetujui</p>
                         </>
-                      ) : s.status === "APPROVED" ? (
+                      ) : isPaid ? (
                         formatIDR(s.unsettledEarnings)
                       ) : (
                         <span className="font-normal text-slate-400">—</span>
@@ -142,7 +150,7 @@ export default async function ClipperSubmissionsPage({ searchParams }: { searchP
                       ) : null}
                     </Td>
                     <Td label="Sudah masuk saldo" className="tabular text-right font-semibold text-emerald-700">
-                      {s.status === "APPROVED" ? formatIDR(s.settledEarnings) : <span className="font-normal text-slate-400">—</span>}
+                      {isPaid ? formatIDR(s.settledEarnings) : <span className="font-normal text-slate-400">—</span>}
                     </Td>
                     <Td label="Disetor" className="whitespace-nowrap text-slate-500">{formatDate(s.createdAt)}</Td>
                     <Td className="text-right">

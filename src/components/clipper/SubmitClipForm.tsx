@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +22,17 @@ export function SubmitClipForm({ campaignId, accounts }: { campaignId: string; a
   const { pending, run } = useApiAction();
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [url, setUrl] = useState("");
+
+  useEffect(() => {
+    if (accounts.length === 0) {
+      if (accountId !== "") setAccountId("");
+      return;
+    }
+    if (!accounts.some((a) => a.id === accountId)) {
+      setAccountId(accounts[0]!.id);
+    }
+  }, [accounts, accountId]);
+
   const selected = accounts.find((a) => a.id === accountId);
 
   if (accounts.length === 0) {

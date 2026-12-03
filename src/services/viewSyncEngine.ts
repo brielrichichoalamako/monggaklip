@@ -85,11 +85,25 @@ export async function runViewSync(options: {
   };
 
   try {
-    // Kampanye yang melewati tanggal berakhir ditutup sebelum antrian diambil.
-    await prisma.campaign.updateMany({
+    // Kampanye yang melewati tanggal berakhir ditutup beserta setoran aktifnya sebelum antrian diambil.
+    const expiredCampaigns = await prisma.campaign.findMany({
       where: { status: "ACTIVE", endDate: { lte: now } },
-      data: { status: "COMPLETED" },
+      select: { id: true },
     });
+    if (expiredCampaigns.length > 0) {
+      const expiredIds = expiredCampaigns.map((c) => c.id);
+      const [, cutRes] = await prisma.$transaction([
+        prisma.campaign.updateMany({
+          where: { id: { in: expiredIds }, status: "ACTIVE" },
+          data: { status: "COMPLETED" },
+        }),
+        prisma.clipSubmission.updateMany({
+          where: { campaignId: { in: expiredIds }, status: "APPROVED" },
+          data: { status: "CUTOFF_REACHED" },
+        }),
+      ]);
+      summary.cutoffMarked += cutRes.count;
+    }
 
     const cfg = await getPlatformConfig();
     const policy: PolicyConfig = {
@@ -492,7 +506,9 @@ export async function scrapeOnApprove(submissionId: string): Promise<ApproveScra
       await prisma.scrapeLog.create({
         data: { kind: "VIEW_SYNC", platform, targetId: sub.id, success: false, quotaCost: 1, errorMessage: `APPROVE_CHECK ${message}`.slice(0, 1000) },
       });
-      return await skip(err instanceof ScraperError ? err.code : "UNEXPECTED_ERROR");
+      // Jangan panggil skip() lagi agar tidak menimpa log gagal (quotaCost: 1) dengan log quotaCost: 0
+      // yang membuat tombol input views manual (LAST_FAILED) tersembunyi.
+      return { scraped: false, reason: err instanceof ScraperError ? err.code : "UNEXPECTED_ERROR" };
     }
   } catch (err) {
     console.error("[approve-check] gagal", err);

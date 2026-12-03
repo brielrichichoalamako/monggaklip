@@ -30,11 +30,13 @@ const SORT_LABELS = {
   views: "Views terbanyak",
 } as const;
 
+const ANALYTICS_CAMPAIGN_STATUSES = CAMPAIGN_STATUSES.filter((s) => s !== "DRAFT");
+
 export default async function AdminAnalyticsCampaignPage({ searchParams }: { searchParams: SearchParams }) {
   await requireRole("ADMIN");
   const window = windowFromParams(searchParams);
   const campaignId = idParam(searchParams, "campaign");
-  const status = pickParam(searchParams, "status", CAMPAIGN_STATUSES);
+  const status = pickParam(searchParams, "status", ANALYTICS_CAMPAIGN_STATUSES);
   const sort = pickParam(searchParams, "urut", ["pendapatan", "views"] as const) ?? "pendapatan";
   const q = searchQuery(searchParams);
   const campaign = campaignId ? await getCampaign(campaignId) : null;
@@ -212,7 +214,7 @@ export default async function AdminAnalyticsCampaignPage({ searchParams }: { sea
   });
 
   const windowBar = buildWindowBarData(BASE, searchParams, window);
-  const statusOptions = CAMPAIGN_STATUSES.map((value) => ({ value, label: CAMPAIGN_STATUS_LABELS[value] }));
+  const statusOptions = ANALYTICS_CAMPAIGN_STATUSES.map((value) => ({ value, label: CAMPAIGN_STATUS_LABELS[value] }));
   const sortOptions = [{ value: "views", label: SORT_LABELS.views }];
 
   const chips: ActiveFilterChip[] = [];
