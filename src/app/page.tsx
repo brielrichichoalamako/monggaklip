@@ -19,7 +19,9 @@ import { listOpenCampaigns, type CampaignView } from "@/services/campaigns";
 import { getPlatformConfig } from "@/services/platformConfig";
 import { getLandingContent } from "@/services/siteContent";
 
-export const revalidate = 300;
+// Render dinamis di runtime agar build tidak bergantung pada koneksi DB container build
+// dan landing page selalu menampilkan statistik & kampanye terbaru langsung dari MySQL 127.0.0.1.
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata() {
   const { seo } = await getLandingContent();
