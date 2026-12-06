@@ -11,11 +11,7 @@ const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 const TIKTOK_VIDEO = /^\/@([A-Za-z0-9._]{2,24})\/video\/(\d{5,25})\/?$/;
 const INSTAGRAM_CODE = /^[A-Za-z0-9_-]{5,20}$/;
 
-/**
- * Normalisasi URL video dan ambil ID-nya. Mengembalikan null jika bukan URL video
- * yang valid untuk platform tersebut (misalnya link pendek vm.tiktok.com yang
- * butuh redirect dulu, sehingga ditolak sampai dinormalisasi manual).
- */
+/** Normalisasi URL video langsung dan ambil ID-nya tanpa mengakses jaringan. */
 export function parseVideoUrl(platform: Platform, rawUrl: string): ParsedVideo | null {
   let url: URL;
   try {

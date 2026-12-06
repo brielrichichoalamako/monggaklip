@@ -13,7 +13,7 @@ import { PLATFORM_LABELS, type Platform } from "@/lib/constants";
 type Account = { id: string; platform: Platform; username: string };
 
 const URL_HINT: Record<Platform, string> = {
-  TIKTOK: "https://www.tiktok.com/@username/video/123...",
+  TIKTOK: "https://vt.tiktok.com/... atau link video TikTok lengkap",
   INSTAGRAM: "https://www.instagram.com/reel/ABC123/",
   YOUTUBE: "https://www.youtube.com/shorts/abc123XYZ",
 };
