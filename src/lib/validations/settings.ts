@@ -32,6 +32,7 @@ export const platformSettingsSchema = z.object({
       TIKTOK: platformOverrideSchema.optional(),
       INSTAGRAM: platformOverrideSchema.optional(),
       YOUTUBE: platformOverrideSchema.optional(),
+      FACEBOOK: platformOverrideSchema.optional(),
     })
     .partial(),
 });

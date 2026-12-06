@@ -1,6 +1,7 @@
 import "server-only";
 import type { Platform } from "@/lib/constants";
 import { getSecret } from "@/lib/integrationSecrets";
+import { facebookAdapter } from "@/services/scraper/facebook";
 import { instagramAdapter } from "@/services/scraper/instagram";
 import { tiktokAdapter } from "@/services/scraper/tiktok";
 import { youtubeAdapter } from "@/services/scraper/youtube";
@@ -14,6 +15,7 @@ const registry: Record<Platform, ScraperAdapter> = {
   YOUTUBE: youtubeAdapter,
   TIKTOK: tiktokAdapter,
   INSTAGRAM: instagramAdapter,
+  FACEBOOK: facebookAdapter,
 };
 
 /** Mengembalikan adapter untuk platform. */

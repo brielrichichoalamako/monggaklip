@@ -79,7 +79,7 @@ model ClipperBankAccount {
 model SocialAccount {
   id               String           @id @default(cuid())
   userId           String
-  platform         String           // TIKTOK | INSTAGRAM | YOUTUBE
+  platform         String           // TIKTOK | INSTAGRAM | YOUTUBE | FACEBOOK
   username         String
   profileUrl       String
   verificationCode String           @unique // contoh: MK-4921
@@ -164,7 +164,7 @@ model Campaign {
 model CampaignPlatformRate {
   id         String   @id @default(cuid())
   campaignId String
-  platform   String   // TIKTOK | INSTAGRAM | YOUTUBE
+  platform   String   // TIKTOK | INSTAGRAM | YOUTUBE | FACEBOOK
   cpmRate    Decimal  @db.Decimal(18, 2) // Rupiah per 1.000 views
   isEnabled  Boolean  @default(true)
   campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)

@@ -210,6 +210,7 @@ const PROFILE_PLACEHOLDER: Record<Platform, string> = {
   TIKTOK: "https://www.tiktok.com/@username",
   INSTAGRAM: "https://www.instagram.com/username",
   YOUTUBE: "https://www.youtube.com/@channel",
+  FACEBOOK: "https://www.facebook.com/username",
 };
 
 export function SocialAccountsManager({ accounts }: { accounts: Account[] }) {
@@ -292,7 +293,11 @@ export function SocialAccountsManager({ accounts }: { accounts: Account[] }) {
               ))}
             </Select>
           </Field>
-          <Field label="Username" htmlFor="su">
+          <Field
+            label={platform === "FACEBOOK" ? "Username atau ID Facebook" : "Username"}
+            htmlFor="su"
+            hint={platform === "FACEBOOK" ? "Gunakan nama pengguna atau ID yang tercantum pada URL profil atau Halaman." : undefined}
+          >
             <Input id="su" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="@username" />
           </Field>
           <div className="sm:col-span-2">

@@ -46,6 +46,7 @@ export const EMPTY_CAMPAIGN: CampaignFormInitial = {
     TIKTOK: { enabled: true, cpm: "15000" },
     INSTAGRAM: { enabled: true, cpm: "12000" },
     YOUTUBE: { enabled: true, cpm: "10000" },
+    FACEBOOK: { enabled: false, cpm: "0" },
   },
 };
 

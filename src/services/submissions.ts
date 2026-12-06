@@ -9,7 +9,7 @@ import { assessReading } from "@/lib/viewReview";
 import type { SubmissionCreateInput } from "@/lib/validations/submission";
 import { getEarningsBySubmission } from "@/services/earnings";
 import { parseVideoUrl } from "@/services/scraper/parseVideoUrl";
-import { resolveTikTokShortUrl } from "@/services/scraper/resolveTikTokShortUrl";
+import { resolveShortVideoUrl } from "@/services/scraper/resolveShortVideoUrl";
 
 /** Maksimal setoran yang menunggu review per clipper per kampanye (anti spam). */
 const MAX_PENDING_PER_CAMPAIGN = 20;
@@ -32,8 +32,7 @@ export async function createSubmission(clipperId: string, input: SubmissionCreat
   const rate = campaign.platformRates.find((r) => r.platform === platform && r.isEnabled);
   if (!rate) throw new ServiceError(`Kampanye ini tidak menerima ${PLATFORM_LABELS[platform]}`);
 
-  const parsed = parseVideoUrl(platform, input.videoUrl)
-    ?? (platform === "TIKTOK" ? await resolveTikTokShortUrl(input.videoUrl) : null);
+  const parsed = parseVideoUrl(platform, input.videoUrl) ?? await resolveShortVideoUrl(platform, input.videoUrl);
   if (!parsed) {
     throw new ServiceError(`Link bukan video ${PLATFORM_LABELS[platform]} yang valid.`);
   }
