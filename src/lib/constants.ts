@@ -4,7 +4,7 @@
 export const ROLES = ["ADMIN", "CLIPPER"] as const;
 export type Role = (typeof ROLES)[number];
 
-export const PLATFORMS = ["TIKTOK", "INSTAGRAM", "YOUTUBE"] as const;
+export const PLATFORMS = ["TIKTOK", "INSTAGRAM", "YOUTUBE", "FACEBOOK"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export const SOCIAL_ACCOUNT_STATUSES = ["PENDING", "VERIFIED", "REJECTED"] as const;
@@ -95,15 +95,17 @@ export type VerificationMode = (typeof VERIFICATION_MODES)[number];
 export const SCRAPE_PROVIDERS = ["APIFY", "YOUTUBE_DATA_API", "RAPIDAPI"] as const;
 export type ScrapeProvider = (typeof SCRAPE_PROVIDERS)[number];
 
-/** Actor Apify untuk views. Ketiga platform memakai satu token APIFY_TOKEN. */
+/** Actor Apify untuk views. Semua platform memakai satu token APIFY_TOKEN. */
 export const TIKTOK_APIFY_ACTOR = "clockworks/tiktok-scraper";
 export const INSTAGRAM_APIFY_ACTOR = "apify/instagram-scraper";
 export const YOUTUBE_APIFY_ACTOR = "streamers/youtube-scraper";
+export const FACEBOOK_APIFY_ACTOR = "laptime/facebook-reels-scraper";
 
 export const SCRAPER_SOURCE_LABELS: Record<Platform, string> = {
   TIKTOK: `Apify · ${TIKTOK_APIFY_ACTOR}`,
   INSTAGRAM: `Apify · ${INSTAGRAM_APIFY_ACTOR}`,
   YOUTUBE: `Apify · ${YOUTUBE_APIFY_ACTOR}`,
+  FACEBOOK: `Apify · ${FACEBOOK_APIFY_ACTOR}`,
 };
 
 // ---------- Persetujuan views hasil scraper ----------
@@ -212,6 +214,7 @@ export const PLATFORM_LABELS: Record<Platform, string> = {
   TIKTOK: "TikTok",
   INSTAGRAM: "Instagram Reels",
   YOUTUBE: "YouTube Shorts",
+  FACEBOOK: "Facebook Reels",
 };
 
 export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
@@ -333,6 +336,7 @@ export const PLATFORM_COLORS: Record<Platform, BadgeColor> = {
   TIKTOK: "slate",
   INSTAGRAM: "violet",
   YOUTUBE: "red",
+  FACEBOOK: "blue",
 };
 
 // ---------- Konstanta bisnis ----------

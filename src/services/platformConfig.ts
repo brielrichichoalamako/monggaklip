@@ -24,6 +24,7 @@ const supportedPlatformsSchema = z.object({
   TIKTOK: platformEntrySchema.optional(),
   INSTAGRAM: platformEntrySchema.optional(),
   YOUTUBE: platformEntrySchema.optional(),
+  FACEBOOK: platformEntrySchema.optional(),
 });
 
 /** Pilih nilai dari daftar union; jika tidak valid, pakai fallback. */
@@ -54,6 +55,7 @@ export function defaultSupportedPlatforms(): string {
     TIKTOK: { enabled: true, provider: "APIFY" },
     INSTAGRAM: { enabled: true, provider: "APIFY" },
     YOUTUBE: { enabled: true, provider: "APIFY" },
+    FACEBOOK: { enabled: true, provider: "APIFY" },
   });
 }
 

@@ -1,4 +1,5 @@
 import type { Platform } from "@/lib/constants";
+import { isFacebookUrl } from "@/lib/facebook";
 
 export type ParsedVideo = {
   /** URL bersih yang dipakai untuk unique constraint (tanpa query tracking). */
@@ -10,6 +11,7 @@ export type ParsedVideo = {
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 const TIKTOK_VIDEO = /^\/@([A-Za-z0-9._]{2,24})\/video\/(\d{5,25})\/?$/;
 const INSTAGRAM_CODE = /^[A-Za-z0-9_-]{5,20}$/;
+const FACEBOOK_REEL = /^\/reel\/([1-9]\d{4,24})\/?$/;
 
 /** Normalisasi URL video langsung dan ambil ID-nya tanpa mengakses jaringan. */
 export function parseVideoUrl(platform: Platform, rawUrl: string): ParsedVideo | null {
@@ -44,6 +46,12 @@ export function parseVideoUrl(platform: Platform, rawUrl: string): ParsedVideo |
     const m = url.pathname.match(TIKTOK_VIDEO);
     if (!m?.[1] || !m[2]) return null;
     return build(`https://www.tiktok.com/@${m[1]}/video/${m[2]}`, m[2]);
+  }
+
+  if (platform === "FACEBOOK") {
+    if (!isFacebookUrl(url)) return null;
+    const id = url.pathname.match(FACEBOOK_REEL)?.[1];
+    return id ? build(`https://www.facebook.com/reel/${id}`, id) : null;
   }
 
   // INSTAGRAM

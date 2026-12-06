@@ -42,7 +42,7 @@ const GUIDE_STEPS: GuideStep[] = [
     title: "Verifikasi akun sosmed",
     summary: "Video hanya bisa disetor dari akun terverifikasi.",
     points: [
-      "Tambahkan akun TikTok, Instagram Reels, atau YouTube Shorts.",
+      "Tambahkan akun TikTok, Instagram Reels, YouTube Shorts, atau Facebook Reels.",
       "Tempel kode verifikasi (MK-123456) di bio akun.",
       "Admin memeriksa bio, biasanya dalam 1x24 jam.",
     ],

@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isUniqueViolation, ServiceError } from "@/lib/errors";
+import { isFacebookUrl, parseFacebookProfileUrl } from "@/lib/facebook";
 import { paginate, type Paginated } from "@/lib/pagination";
 import {
   PLATFORM_LABELS,
@@ -16,20 +17,24 @@ const PROFILE_HOSTS: Record<Platform, string[]> = {
   TIKTOK: ["tiktok.com"],
   INSTAGRAM: ["instagram.com"],
   YOUTUBE: ["youtube.com"],
+  FACEBOOK: ["facebook.com"],
 };
 
 function assertProfileUrl(platform: Platform, raw: string) {
-  let host = "";
+  let url: URL;
   try {
-    const u = new URL(raw);
-    if (u.protocol !== "https:") throw new Error();
-    host = u.hostname.toLowerCase().replace(/^www\.|^m\./, "");
+    url = new URL(raw);
+    if (url.protocol !== "https:") throw new Error();
   } catch {
     throw new ServiceError("URL profil harus diawali https://");
   }
+  const host = platform === "FACEBOOK" && isFacebookUrl(url)
+    ? "facebook.com"
+    : url.hostname.toLowerCase().replace(/^www\.|^m\./, "");
   if (!PROFILE_HOSTS[platform].includes(host)) {
     throw new ServiceError(`URL profil harus dari ${PROFILE_HOSTS[platform].join(" / ")} untuk ${PLATFORM_LABELS[platform]}`);
   }
+  return url;
 }
 
 async function generateUniqueCode(): Promise<string> {
@@ -42,7 +47,14 @@ async function generateUniqueCode(): Promise<string> {
 }
 
 export async function createSocialAccount(userId: string, input: SocialAccountCreateInput) {
-  assertProfileUrl(input.platform, input.profileUrl);
+  const url = assertProfileUrl(input.platform, input.profileUrl);
+  let profileUrl = input.profileUrl;
+  if (input.platform === "FACEBOOK") {
+    const profile = parseFacebookProfileUrl(url);
+    if (!profile) throw new ServiceError("Gunakan link profil atau Halaman Facebook yang lengkap");
+    if (profile.username !== input.username) throw new ServiceError("Username atau ID Facebook harus sesuai dengan URL profil");
+    profileUrl = profile.profileUrl;
+  }
 
   const takenByOther = await prisma.socialAccount.findFirst({
     where: { platform: input.platform, username: input.username, status: "VERIFIED", userId: { not: userId } },
@@ -59,7 +71,7 @@ export async function createSocialAccount(userId: string, input: SocialAccountCr
         userId,
         platform: input.platform,
         username: input.username,
-        profileUrl: input.profileUrl,
+        profileUrl,
         verificationCode: await generateUniqueCode(),
         status: "PENDING",
       },

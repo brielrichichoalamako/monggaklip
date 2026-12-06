@@ -16,6 +16,7 @@ const URL_HINT: Record<Platform, string> = {
   TIKTOK: "https://vt.tiktok.com/... atau link video TikTok lengkap",
   INSTAGRAM: "https://www.instagram.com/reel/ABC123/",
   YOUTUBE: "https://www.youtube.com/shorts/abc123XYZ",
+  FACEBOOK: "https://www.facebook.com/reel/123... (pastikan Reel bisa dilihat publik)",
 };
 
 export function SubmitClipForm({ campaignId, accounts }: { campaignId: string; accounts: Account[] }) {

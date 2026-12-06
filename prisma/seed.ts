@@ -54,6 +54,7 @@ async function main() {
         TIKTOK: { enabled: true, provider: "APIFY" },
         INSTAGRAM: { enabled: true, provider: "APIFY" },
         YOUTUBE: { enabled: true, provider: "APIFY" },
+        FACEBOOK: { enabled: true, provider: "APIFY" },
       }),
       viewSyncMode: "HYBRID",
       verificationMode: "ADMIN_ONLY",

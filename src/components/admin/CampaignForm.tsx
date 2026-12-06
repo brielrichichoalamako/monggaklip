@@ -78,15 +78,16 @@ export function CampaignForm({ initial, cutoffDay = null }: { initial: CampaignF
       if (!raw) return;
       const parsed = JSON.parse(raw) as LocalBackup;
       if (!parsed || typeof parsed !== "object" || !parsed.v) return;
-      if (serializeForm(parsed.v, parsed.thumbnailKey ?? null) === initialSnapshot) {
+      const restored = { ...parsed.v, rates: { ...initial.rates, ...parsed.v.rates } };
+      if (serializeForm(restored, parsed.thumbnailKey ?? null) === initialSnapshot) {
         window.localStorage.removeItem(storageKey);
         return;
       }
-      setRecovered(parsed);
+      setRecovered({ ...parsed, v: restored });
     } catch {
       /* penyimpanan browser tidak tersedia */
     }
-  }, [storageKey, initialSnapshot]);
+  }, [storageKey, initial.rates, initialSnapshot]);
 
   // Simpan cadangan lokal otomatis saat pengguna mengetik agar tulisan tidak hilang meski tab tertutup.
   useEffect(() => {

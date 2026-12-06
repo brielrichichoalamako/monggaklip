@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Facebook } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { APP_NAME, type Platform } from "@/lib/constants";
 import type { BrandView } from "@/lib/siteContent/schema";
@@ -80,6 +81,7 @@ export function PlatformIcon({ platform, className }: { platform: Platform | str
       </svg>
     );
   }
+  if (platform === "FACEBOOK") return <Facebook className={cls} aria-hidden />;
   return (
     <svg viewBox="0 0 24 24" className={cls} fill="currentColor" aria-hidden>
       <path d="M21.6 7.2a2.5 2.5 0 0 0-1.77-1.77C18.27 5 12 5 12 5s-6.27 0-7.83.43A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.77 1.77C5.73 19 12 19 12 19s6.27 0 7.83-.43a2.5 2.5 0 0 0 1.77-1.77A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8zM10 15V9l5.2 3L10 15z" />

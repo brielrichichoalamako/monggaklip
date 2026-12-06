@@ -45,7 +45,7 @@ export default async function ClipperDashboardPage() {
       desc:
         onboarding.pendingAccounts > 0 && onboarding.verifiedAccounts === 0
           ? "Menunggu admin memeriksa kode di bio Anda."
-          : "Tambahkan akun TikTok, Instagram, atau YouTube.",
+          : "Tambahkan akun TikTok, Instagram, YouTube, atau Facebook.",
       href: "/dashboard/settings#akun-sosmed",
     },
     {

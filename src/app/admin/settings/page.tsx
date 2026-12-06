@@ -22,7 +22,7 @@ const SECRET_FIELDS: Omit<CredentialField, "configured">[] = [
   {
     key: "APIFY_TOKEN",
     label: "Token Apify",
-    note: "Satu kunci untuk mengambil views dari TikTok, Instagram Reels, dan YouTube Shorts.",
+    note: "Satu kunci untuk mengambil views dari TikTok, Instagram Reels, YouTube Shorts, dan Facebook Reels.",
   },
   { key: "BREVO_API_KEY", label: "Kunci API Brevo", note: "Email verifikasi dan notifikasi." },
   { key: "BREVO_SENDER_EMAIL", label: "Email pengirim", note: "Wajib agar email benar-benar terkirim.", type: "email", placeholder: "nama@domain.com" },
